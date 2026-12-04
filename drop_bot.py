@@ -71,22 +71,7 @@ def create_bot(sets: list[dict[str, Any]]) -> commands.Bot:
             await ctx.send(f"Couldn't load the card images for this drop: {error}")
             return
 
-        description = "\n".join(
-            f"**{card['name']}**"
-            + (
-                f" — 1 in {card['pull_rate']}"
-                if card.get("pull_rate") is not None
-                else ""
-            )
-            for card in cards
-        )
-        embed = discord.Embed(
-            title=f"{card_set['name']} drop",
-            description=description,
-            color=discord.Color.gold(),
-        )
-        embed.set_image(url="attachment://drop.png")
-        await ctx.send(embed=embed, file=discord.File(image, filename="drop.png"))
+        await ctx.send(file=discord.File(image, filename="drop.png"))
 
     return bot
 
