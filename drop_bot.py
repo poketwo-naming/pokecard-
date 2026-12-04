@@ -1,18 +1,98 @@
 import asyncio
 import json
+import math
 import os
 from pathlib import Path
+import time
 from typing import Any
 
 import discord
 import requests
 from discord.ext import commands
 
-from drop_image import create_drop_image
+from drop_image import create_drop_image, create_inventory_image
 from drop_logic import choose_rated_card, draw_drop
+from inventory_store import (
+    CardAlreadyClaimedError,
+    DropExpiredError,
+    InventoryStore,
+)
 
 
 DATA_PATH = Path(os.environ.get("DROP_DATA_PATH", Path(__file__).with_name("drop_cards.json")))
+INVENTORY_DB_PATH = Path(
+    os.environ.get(
+        "INVENTORY_DB_PATH", Path(__file__).with_name("inventory.sqlite3")
+    )
+)
+DROP_CLAIM_TIMEOUT_SECONDS = int(os.environ.get("DROP_CLAIM_TIMEOUT_SECONDS", "900"))
+
+
+class ClaimCardButton(discord.ui.Button):
+    def __init__(self, view: "DropClaimView", slot: int, disabled: bool = False):
+        super().__init__(
+            label=str(slot + 1),
+            style=discord.ButtonStyle.primary,
+            custom_id=f"drop:{view.drop_id}:{slot}",
+            disabled=disabled,
+        )
+        self.drop_view = view
+        self.slot = slot
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await self.drop_view.claim(interaction, self)
+
+
+class DropClaimView(discord.ui.View):
+    def __init__(
+        self,
+        store: InventoryStore,
+        drop_id: str,
+        cards: list[dict[str, Any]],
+        expires_at: int,
+        claimed_slots: set[int] | None = None,
+    ):
+        super().__init__(timeout=None)
+        self.store = store
+        self.drop_id = drop_id
+        self.cards = cards
+        self.expires_at = expires_at
+        self.claimed_slots = claimed_slots or set()
+        for slot in range(3):
+            self.add_item(
+                ClaimCardButton(self, slot, disabled=slot in self.claimed_slots)
+            )
+
+    async def claim(
+        self, interaction: discord.Interaction, button: ClaimCardButton
+    ) -> None:
+        try:
+            card = self.store.claim_card(
+                self.drop_id, button.slot, interaction.user.id
+            )
+        except CardAlreadyClaimedError:
+            self.claimed_slots.add(button.slot)
+            button.disabled = True
+            await interaction.response.edit_message(view=self)
+            await interaction.followup.send(
+                "That card has already been claimed.", ephemeral=True
+            )
+            return
+        except DropExpiredError:
+            self.claimed_slots.update(range(3))
+            for child in self.children:
+                child.disabled = True
+            await interaction.response.edit_message(view=self)
+            await interaction.followup.send("This drop has expired.", ephemeral=True)
+            return
+
+        self.claimed_slots.add(button.slot)
+        button.disabled = True
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send(
+            f"Added **{card['name']}** to your `p!dex`. Card code: `{card['card_code']}`.",
+            ephemeral=True,
+        )
 
 
 def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
@@ -41,7 +121,9 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
     return sets
 
 
-def create_bot(sets: list[dict[str, Any]]) -> commands.Bot:
+def create_bot(
+    sets: list[dict[str, Any]], store: InventoryStore
+) -> commands.Bot:
     intents = discord.Intents.default()
     intents.message_content = True
     bot = commands.Bot(command_prefix="p!", intents=intents)
@@ -50,9 +132,56 @@ def create_bot(sets: list[dict[str, Any]]) -> commands.Bot:
     if default_set_name.casefold() not in sets_by_name:
         raise ValueError(f"DROP_SET does not match an available set: {default_set_name!r}")
 
+    restored_drop_ids: set[str] = set()
+
+    @bot.event
+    async def on_ready() -> None:
+        for drop in store.active_drops():
+            if drop["drop_id"] in restored_drop_ids:
+                continue
+            bot.add_view(
+                DropClaimView(
+                    store,
+                    drop["drop_id"],
+                    drop["cards"],
+                    drop["expires_at"],
+                    drop["claimed_slots"],
+                ),
+                message_id=drop["message_id"],
+            )
+            restored_drop_ids.add(drop["drop_id"])
+
     @bot.command(name="sets")
     async def list_sets(ctx: commands.Context) -> None:
         await ctx.send("Available sets: " + ", ".join(card_set["name"] for card_set in sets))
+
+    @bot.command(name="dex")
+    async def dex(ctx: commands.Context, page: int = 1) -> None:
+        if page < 1:
+            await ctx.send("Page numbers start at 1. Use `p!dex <page>`.")
+            return
+
+        total, cards = store.inventory_page(ctx.author.id, page)
+        total_pages = max(1, math.ceil(total / 20))
+        if page > total_pages:
+            await ctx.send(
+                f"That page is empty. Your Pokédex has {total_pages} page(s); "
+                "use `p!dex <page>` to view another page."
+            )
+            return
+        if not cards:
+            await ctx.send("Your Pokédex is empty. Claim a card from a `p!drop`.")
+            return
+
+        try:
+            image = await asyncio.to_thread(
+                create_inventory_image, cards, page, total_pages
+            )
+        except (requests.RequestException, OSError, ValueError) as error:
+            await ctx.send(f"Couldn't load your Pokédex images: {error}")
+            return
+
+        await ctx.send(file=discord.File(image, filename=f"dex-{page}.png"))
 
     @bot.command(name="drop", aliases=["d"])
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
@@ -65,13 +194,18 @@ def create_bot(sets: list[dict[str, Any]]) -> commands.Bot:
             return
 
         cards = draw_drop(card_set["cards"])
+        cards = [{**card, "set_name": card_set["name"]} for card in cards]
         try:
             image = await asyncio.to_thread(create_drop_image, cards)
         except (requests.RequestException, OSError, ValueError) as error:
             await ctx.send(f"Couldn't load the card images for this drop: {error}")
             return
 
-        await ctx.send(file=discord.File(image, filename="drop.png"))
+        expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
+        drop_id = store.create_drop(ctx.channel.id, cards, expires_at)
+        view = DropClaimView(store, drop_id, cards, expires_at)
+        message = await ctx.send(file=discord.File(image, filename="drop.png"), view=view)
+        store.set_drop_message(drop_id, message.id)
 
     return bot
 
@@ -81,8 +215,13 @@ def main() -> None:
     if not token:
         raise RuntimeError("Set the DISCORD_BOT_TOKEN environment variable before starting the bot")
 
+    if DROP_CLAIM_TIMEOUT_SECONDS < 1:
+        raise ValueError("DROP_CLAIM_TIMEOUT_SECONDS must be at least 1")
+
     sets = load_drop_data()
-    create_bot(sets).run(token)
+    store = InventoryStore(INVENTORY_DB_PATH)
+    store.initialize()
+    create_bot(sets, store).run(token)
 
 
 if __name__ == "__main__":

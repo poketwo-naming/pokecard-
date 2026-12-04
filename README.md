@@ -70,7 +70,14 @@ scraper.save_to_csv('pokemon_cards.csv')
 ### Discord Card Drops
 
 The optional Discord bot supports `p!drop` (or `p!d`) and displays three cards
-with their artwork side by side in one image. It imports per-card odds from the
+with their artwork side by side in one image. Each drop has three numbered
+buttons; the first person to click each button claims that card. Claimed cards
+are saved to the local SQLite inventory with a unique code for each copy.
+`p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
+to view page two. Each row shows a small card image, card name, set name, and
+copy code. Claims expire after 15 minutes.
+
+The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
 and card artwork/details from the [Pokémon TCG API](https://pokemontcg.io/).
 Rate entries that cannot be matched unambiguously to a card record are reported
@@ -94,6 +101,8 @@ python3 drop_bot.py
 `p!drop` uses the first calculator set by default. Choose a set explicitly with
 `p!drop Perfect Order`; use `p!sets` to list all available sets. You can also
 set the default with `DROP_SET`.
+Set `INVENTORY_DB_PATH` to a persistent disk location on your bot host so
+inventories survive restarts and redeploys.
 
 Each command performs one pull-rate roll for its selected set, then fills the
 other two displayed card slots with cards that have no per-card rate entry.

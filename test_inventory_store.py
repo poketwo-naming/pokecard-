@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from inventory_store import (
+    CardAlreadyClaimedError,
+    DropExpiredError,
+    InventoryStore,
+)
+
+
+def cards() -> list[dict[str, str]]:
+    return [
+        {
+            "id": f"card-{slot}",
+            "name": "Pikachu",
+            "set_name": "Perfect Order",
+            "image_url": "https://cards.example/pikachu.png",
+            "rarity": "Common",
+        }
+        for slot in range(3)
+    ]
+
+
+class InventoryStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.store = InventoryStore(Path(self.temp_dir.name) / "inventory.sqlite3")
+        self.store.initialize()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_each_copy_gets_a_unique_code_and_claims_persist(self):
+        first_drop = self.store.create_drop(1, cards(), expires_at=100)
+        second_drop = self.store.create_drop(1, cards(), expires_at=100)
+
+        first_copy = self.store.claim_card(first_drop, 0, owner_id=42, now=10)
+        second_copy = self.store.claim_card(second_drop, 0, owner_id=42, now=10)
+
+        self.assertNotEqual(first_copy["card_code"], second_copy["card_code"])
+        total, inventory = self.store.inventory_page(owner_id=42, page=1)
+        self.assertEqual(total, 2)
+        self.assertEqual({card["set_name"] for card in inventory}, {"Perfect Order"})
+
+    def test_a_drop_card_can_only_be_claimed_once(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100)
+        self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+
+        with self.assertRaises(CardAlreadyClaimedError):
+            self.store.claim_card(drop_id, 0, owner_id=43, now=10)
+
+    def test_expired_drop_cannot_be_claimed(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=10)
+
+        with self.assertRaises(DropExpiredError):
+            self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+
+    def test_inventory_pages_are_capped_at_twenty_cards(self):
+        for _ in range(7):
+            drop_id = self.store.create_drop(1, cards(), expires_at=100)
+            for slot in range(3):
+                self.store.claim_card(drop_id, slot, owner_id=42, now=10)
+
+        total, first_page = self.store.inventory_page(owner_id=42, page=1)
+        _, second_page = self.store.inventory_page(owner_id=42, page=2)
+
+        self.assertEqual(total, 21)
+        self.assertEqual(len(first_page), 20)
+        self.assertEqual(len(second_page), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
