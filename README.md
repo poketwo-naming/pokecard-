@@ -107,17 +107,20 @@ export DISCORD_BOT_TOKEN="your-token"
 python3 drop_bot.py
 ```
 
-`p!drop` chooses a set at random by default. All three cards in that drop come
-from the selected set, so its pull rates remain set-specific. Choose a set
-explicitly with `p!drop Perfect Order`; use `p!sets` to list available sets.
+`p!drop` and `p!d` mix cards from all sets by default; a drop may contain cards
+from different sets. Choose a single set explicitly with `p!drop Perfect Order`;
+use `p!sets` to list available sets. All commands also accept uppercase `P!`,
+for example `P!d` and `P!dex`.
 Set `INVENTORY_DB_PATH` to a persistent disk location on your bot host so
 inventories survive restarts and redeploys.
 
-Each command performs one pull-rate roll for its selected set, then fills the
-other two displayed card slots with cards that have no per-card rate entry.
-Therefore a card listed as `1 in N` has a `1/N` chance per command, and its
-chance of appearing after `D` commands is `1 - (1 - 1/N)^D`. Random drops are
-not guaranteed, even when the displayed cumulative chance rounds to 100%.
+Each command performs one pull-rate roll for a selected set, then fills the
+remaining slots with cards that have no per-card rate entry where available.
+For a named set, a card listed as `1 in N` has a `1/N` chance per command.
+For a mixed drop, the set for that roll is chosen uniformly at random, so its
+cards' listed odds are conditional on that set being selected. Filler cards
+are chosen from randomly selected sets independently. Random drops are not
+guaranteed, even when a displayed cumulative chance rounds to 100%.
 
 ### Run the Script
 

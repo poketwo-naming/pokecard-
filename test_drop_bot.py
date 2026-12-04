@@ -1,10 +1,12 @@
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 from discord.ext import commands
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from drop_bot import create_bot, create_inventory_embed, select_drop_set
 from inventory_store import InventoryStore
@@ -59,6 +61,48 @@ class DropCommandTests(unittest.TestCase):
     def test_unknown_requested_set_is_rejected(self):
         with self.assertRaises(ValueError):
             select_drop_set([{"name": "Perfect Order"}], "Unknown Set")
+
+
+class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_both_prefixes_work_for_every_command(self):
+        bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], Mock())
+        bot._connection.user = SimpleNamespace(id=999)
+        try:
+            for content in ("p!drop", "p!d", "p!dex", "p!sets",
+                            "P!drop", "P!d", "P!dex", "P!sets"):
+                message = SimpleNamespace(
+                    content=content, author=SimpleNamespace(id=1, bot=False),
+                    _state=bot._connection,
+                )
+                context = await bot.get_context(message)
+                self.assertIsNotNone(context.command, content)
+        finally:
+            await bot.close()
+
+    async def test_default_drop_mixes_sets_but_named_drop_stays_in_set(self):
+        sets = [
+            {"name": name, "cards": [
+                {"id": f"{name}-{i}", "name": f"Card {i}", "set_name": name, "pull_rate": None}
+                for i in range(3)
+            ]}
+            for name in ("Perfect Order", "Surging Sparks")
+        ]
+        store = Mock()
+        bot = create_bot(sets, store)
+        ctx = Mock()
+        ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
+        ctx.channel.id = 1
+        try:
+            with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                 patch("drop_bot.draw_mixed_drop", return_value=sets[0]["cards"]) as mixed, \
+                 patch("drop_bot.draw_drop", return_value=sets[1]["cards"]) as single:
+                await bot.get_command("drop").callback(ctx)
+                mixed.assert_called_once_with(sets)
+                single.assert_not_called()
+                await bot.get_command("d").callback(ctx, set_name="Surging Sparks")
+                single.assert_called_once_with(sets[1]["cards"])
+        finally:
+            await bot.close()
 
 
 if __name__ == "__main__":

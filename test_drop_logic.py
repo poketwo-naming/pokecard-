@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from drop_logic import choose_rated_card, draw_drop
+from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop
 
 
 class DropLogicTests(unittest.TestCase):
@@ -58,6 +58,40 @@ class DropLogicTests(unittest.TestCase):
         drop = draw_drop([card], random.Random(1))
 
         self.assertEqual(drop, [card, card, card])
+
+    def test_mixed_drop_can_include_cards_from_multiple_sets(self):
+        sets = [
+            {"cards": [{"id": f"a-{i}", "pull_rate": None} for i in range(3)]},
+            {"cards": [{"id": f"b-{i}", "pull_rate": None} for i in range(3)]},
+        ]
+
+        drop = draw_mixed_drop(sets, random.Random(1))
+
+        self.assertEqual(len(drop), 3)
+        self.assertEqual(len({card["id"] for card in drop}), 3)
+        self.assertEqual({card["id"][0] for card in drop}, {"a", "b"})
+
+    def test_mixed_drop_rolls_only_the_selected_sets_rates(self):
+        sets = [
+            {"cards": [{"id": "hit-a", "pull_rate": 1}]},
+            {"cards": [{"id": "hit-b", "pull_rate": 1}]},
+            {"cards": [{"id": "filler", "pull_rate": None}]},
+        ]
+
+        drop = draw_mixed_drop(sets, random.Random(1))
+
+        self.assertEqual(sum(card["pull_rate"] is not None for card in drop), 1)
+        self.assertEqual(drop.count(sets[2]["cards"][0]), 2)
+
+    def test_mixed_drop_handles_one_card_and_rejects_empty_sets(self):
+        card = {"id": "only", "pull_rate": None}
+        self.assertEqual(draw_mixed_drop([{"cards": [card]}], random.Random(1)), [card] * 3)
+        with self.assertRaises(ValueError):
+            draw_mixed_drop([], random.Random(1))
+
+    def test_mixed_drop_with_no_filler_cards_still_returns_three(self):
+        sets = [{"cards": [{"id": "only", "pull_rate": 1}]}]
+        self.assertEqual(draw_mixed_drop(sets, random.Random(1)), sets[0]["cards"] * 3)
 
 
 if __name__ == "__main__":

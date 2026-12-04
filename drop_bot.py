@@ -12,7 +12,7 @@ import requests
 from discord.ext import commands
 
 from drop_image import create_drop_image
-from drop_logic import choose_rated_card, draw_drop
+from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop
 from inventory_store import (
     CardAlreadyClaimedError,
     CardClaimCooldownError,
@@ -169,7 +169,7 @@ def create_bot(
 ) -> commands.Bot:
     intents = discord.Intents.default()
     intents.message_content = True
-    bot = commands.Bot(command_prefix="p!", intents=intents)
+    bot = commands.Bot(command_prefix=("p!", "P!"), intents=intents)
 
     restored_drop_ids: set[str] = set()
 
@@ -224,13 +224,15 @@ def create_bot(
     @bot.command(name="drop", aliases=["d"])
     @commands.cooldown(1, 20 * 60, commands.BucketType.user)
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
-        try:
-            card_set = select_drop_set(sets, set_name)
-        except ValueError:
-            await ctx.send("Unknown set. Use `p!sets` to see available sets.")
-            return
-
-        cards = draw_drop(card_set["cards"])
+        if set_name:
+            try:
+                card_set = select_drop_set(sets, set_name)
+            except ValueError:
+                await ctx.send("Unknown set. Use `p!sets` to see available sets.")
+                return
+            cards = draw_drop(card_set["cards"])
+        else:
+            cards = draw_mixed_drop(sets)
         cards = [{**card, "set_name": card["set_name"]} for card in cards]
         try:
             image = await asyncio.to_thread(create_drop_image, cards)

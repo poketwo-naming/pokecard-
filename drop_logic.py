@@ -55,3 +55,35 @@ def draw_drop(
 
     generator.shuffle(drop)
     return drop
+
+
+def draw_mixed_drop(
+    sets: Sequence[Mapping[str, Any]], rng: random.Random | None = None
+) -> list[Mapping[str, Any]]:
+    if not sets or any(not card_set["cards"] for card_set in sets):
+        raise ValueError("A mixed drop needs non-empty sets")
+
+    generator = rng or random.SystemRandom()
+    selected_set = generator.choice(sets)
+    hit = choose_rated_card(selected_set["cards"], generator.random())
+    drop = [hit] if hit is not None else []
+
+    filler_sets = [
+        [card for card in card_set["cards"] if card.get("pull_rate") is None]
+        for card_set in sets
+    ]
+    filler_sets = [cards for cards in filler_sets if cards]
+    if not filler_sets:
+        filler_sets = [card_set["cards"] for card_set in sets]
+
+    while len(drop) < 3:
+        available_sets = [
+            available
+            for cards in filler_sets
+            if (available := [card for card in cards if card not in drop])
+        ]
+        card = generator.choice(generator.choice(available_sets or filler_sets))
+        drop.append(card)
+
+    generator.shuffle(drop)
+    return drop
