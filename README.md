@@ -70,7 +70,7 @@ scraper.save_to_csv('pokemon_cards.csv')
 ### Discord Card Drops
 
 The optional Discord bot supports `p!drop` (or `p!d`) and displays three cards
-with their artwork in one message. It imports per-card odds from the
+with their artwork side by side in one image. It imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
 and card artwork/details from the [Pokémon TCG API](https://pokemontcg.io/).
 Rate entries that cannot be matched unambiguously to a card record are reported

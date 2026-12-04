@@ -1,11 +1,14 @@
+import asyncio
 import json
 import os
 from pathlib import Path
 from typing import Any
 
 import discord
+import requests
 from discord.ext import commands
 
+from drop_image import create_drop_image
 from drop_logic import choose_rated_card, draw_drop
 
 
@@ -62,20 +65,28 @@ def create_bot(sets: list[dict[str, Any]]) -> commands.Bot:
             return
 
         cards = draw_drop(card_set["cards"])
-        embeds = []
-        for card in cards:
-            embed = discord.Embed(
-                title=card["name"],
-                description=f"{card_set['name']} · {card.get('rarity') or 'Card'}",
-                color=discord.Color.gold(),
-            )
-            if card.get("pull_rate") is not None:
-                embed.add_field(name="Pull rate", value=f"1 in {card['pull_rate']} packs")
-            if card.get("image_url"):
-                embed.set_image(url=card["image_url"])
-            embeds.append(embed)
+        try:
+            image = await asyncio.to_thread(create_drop_image, cards)
+        except (requests.RequestException, OSError, ValueError) as error:
+            await ctx.send(f"Couldn't load the card images for this drop: {error}")
+            return
 
-        await ctx.send(embeds=embeds)
+        description = "\n".join(
+            f"**{card['name']}**"
+            + (
+                f" — 1 in {card['pull_rate']}"
+                if card.get("pull_rate") is not None
+                else ""
+            )
+            for card in cards
+        )
+        embed = discord.Embed(
+            title=f"{card_set['name']} drop",
+            description=description,
+            color=discord.Color.gold(),
+        )
+        embed.set_image(url="attachment://drop.png")
+        await ctx.send(embed=embed, file=discord.File(image, filename="drop.png"))
 
     return bot
 
