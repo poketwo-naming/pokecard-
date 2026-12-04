@@ -83,7 +83,12 @@ one card every 10 minutes.
 
 The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
-and card artwork/details from the [Pokémon TCG API](https://pokemontcg.io/).
+and the full card list, artwork, and actual set names from the
+[Pokémon TCG API](https://pokemontcg.io/). The card catalog includes all
+available API sets (20,811 cards across 177 sets in the current catalog); only
+sets with published per-card rates use those rates, and no odds are invented
+for other sets. If the API interrupts a sync, rerun the command to resume from
+cached pages; the temporary cache is removed after a successful sync.
 Rate entries that cannot be matched unambiguously to a card record are reported
 in `drop_cards.json` and omitted rather than attached to the wrong card.
 

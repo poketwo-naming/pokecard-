@@ -146,8 +146,8 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
 
     for card_set in sets:
         cards = card_set.get("cards")
-        if not isinstance(cards, list) or len(cards) < 3:
-            raise ValueError(f"Set {card_set.get('name')!r} must contain at least three cards")
+        if not isinstance(cards, list) or not cards:
+            raise ValueError(f"Set {card_set.get('name')!r} must contain cards")
         for card in cards:
             rate = card.get("pull_rate")
             if rate is not None and (not isinstance(rate, int) or rate < 1):
@@ -160,10 +160,6 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
                     f"Card {card['name']!r} is listed under the wrong set"
                 )
             card["set_name"] = source_set_name
-        if sum(card.get("pull_rate") is None for card in cards) < 3:
-            raise ValueError(
-                f"Set {card_set.get('name')!r} needs at least three filler cards"
-            )
         choose_rated_card(cards, 0)
     return sets
 
@@ -196,7 +192,15 @@ def create_bot(
 
     @bot.command(name="sets")
     async def list_sets(ctx: commands.Context) -> None:
-        await ctx.send("Available sets: " + ", ".join(card_set["name"] for card_set in sets))
+        message = "Available sets: "
+        for card_set in sets:
+            addition = f"{card_set['name']}, "
+            if len(message) + len(addition) > 1900:
+                await ctx.send(message.rstrip(", "))
+                message = "Available sets: "
+            message += addition
+        if message != "Available sets: ":
+            await ctx.send(message.rstrip(", "))
 
     @bot.command(name="dex")
     async def dex(ctx: commands.Context, page: int = 1) -> None:

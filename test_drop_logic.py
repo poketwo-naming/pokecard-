@@ -52,6 +52,13 @@ class DropLogicTests(unittest.TestCase):
                 0.5,
             )
 
+    def test_small_sets_still_produce_three_card_slots(self):
+        card = {"id": "promo", "pull_rate": None}
+
+        drop = draw_drop([card], random.Random(1))
+
+        self.assertEqual(drop, [card, card, card])
+
 
 if __name__ == "__main__":
     unittest.main()

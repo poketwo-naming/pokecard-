@@ -29,15 +29,29 @@ def choose_rated_card(
 def draw_drop(
     cards: Sequence[Mapping[str, Any]], rng: random.Random | None = None
 ) -> list[Mapping[str, Any]]:
+    if not cards:
+        raise ValueError("A drop set must contain at least one card")
+
     rated_cards = [card for card in cards if card.get("pull_rate") is not None]
     filler_cards = [card for card in cards if card.get("pull_rate") is None]
-    if len(filler_cards) < 3:
-        raise ValueError("Each set needs at least three cards without pull-rate entries")
 
     generator = rng or random.SystemRandom()
     hit = choose_rated_card(rated_cards, generator.random())
-    drop = generator.sample(filler_cards, 2 if hit else 3)
     if hit:
+        available = filler_cards or [card for card in cards if card is not hit]
+        if len(available) >= 2:
+            drop = generator.sample(available, 2)
+        elif available:
+            drop = generator.choices(available, k=2)
+        else:
+            drop = [hit, hit]
         drop.append(hit)
+    elif len(filler_cards) >= 3:
+        drop = generator.sample(filler_cards, 3)
+    elif filler_cards:
+        drop = generator.choices(filler_cards, k=3)
+    else:
+        drop = generator.choices(cards, k=3)
+
     generator.shuffle(drop)
     return drop

@@ -3,6 +3,7 @@ import math
 import re
 import sys
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,9 @@ from bs4 import BeautifulSoup
 RATE_SOURCE_URL = "https://barnocollects.com/pull-rate-calculator"
 CARD_API_URL = "https://api.pokemontcg.io/v2"
 OUTPUT_PATH = Path(__file__).with_name("drop_cards.json")
+CACHE_DIR = Path(__file__).with_name(".pokemon-card-api-cache")
 PAGE_SIZE = 250
+MAX_REQUEST_ATTEMPTS = 8
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 RARITY_NAMES = {
     "Double Rare (ex)": "Double Rare",
@@ -177,42 +180,85 @@ def extract_rate_sets(html: str) -> list[dict[str, Any]]:
 def _request_json(
     session: requests.Session, url: str, params: dict[str, Any]
 ) -> dict[str, Any]:
-    for attempt in range(5):
+    for attempt in range(MAX_REQUEST_ATTEMPTS):
         try:
             response = session.get(url, params=params, timeout=30)
         except requests.RequestException:
-            if attempt == 4:
+            if attempt == MAX_REQUEST_ATTEMPTS - 1:
                 raise
         else:
             if response.status_code not in RETRYABLE_STATUSES:
                 response.raise_for_status()
                 return response.json()
-            if attempt == 4:
+            if attempt == MAX_REQUEST_ATTEMPTS - 1:
                 response.raise_for_status()
-        time.sleep(2**attempt)
+        time.sleep(min(2**attempt, 15))
 
     raise RuntimeError("Request retries exhausted")
 
 
-def _api_cards(session: requests.Session, set_id: str) -> list[dict[str, Any]]:
-    first_page = _request_json(
-        session,
-        f"{CARD_API_URL}/cards",
-        {"q": f"set.id:{set_id}", "pageSize": PAGE_SIZE, "page": 1},
-    )
-    cards = list(first_page.get("data", []))
-    total_pages = math.ceil(first_page.get("totalCount", len(cards)) / PAGE_SIZE)
+def _all_api_cards(
+    session: requests.Session, cache_dir: Path = CACHE_DIR
+) -> list[dict[str, Any]]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
 
-    for page in range(2, total_pages + 1):
-        response = _request_json(
+    def cached_page(page: int) -> dict[str, Any] | None:
+        cache_path = cache_dir / f"page-{page}.json"
+        if not cache_path.exists():
+            return None
+        try:
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) and isinstance(data.get("data"), list) else None
+
+    def save_page(page: int, data: dict[str, Any]) -> None:
+        cache_path = cache_dir / f"page-{page}.json"
+        temporary_path = cache_path.with_suffix(".tmp")
+        temporary_path.write_text(
+            json.dumps(data, ensure_ascii=False), encoding="utf-8"
+        )
+        temporary_path.replace(cache_path)
+
+    def request_page(page: int) -> dict[str, Any]:
+        data = _request_json(
             session,
             f"{CARD_API_URL}/cards",
-            {"q": f"set.id:{set_id}", "pageSize": PAGE_SIZE, "page": page},
+            {
+                "q": "id:*",
+                "pageSize": PAGE_SIZE,
+                "page": page,
+                "select": "id,name,number,rarity,images,set",
+            },
         )
+        save_page(page, data)
+        return data
+
+    first_page = cached_page(1) or request_page(1)
+    cards = list(first_page.get("data", []))
+    total_count = first_page.get("totalCount", len(cards))
+    total_pages = math.ceil(total_count / PAGE_SIZE)
+    print(f"Downloading {total_count:,} cards in {total_pages} pages...")
+    if len(cards) != min(PAGE_SIZE, total_count):
+        raise ValueError("The cached first card page has an unexpected number of records")
+
+    for page in range(2, total_pages + 1):
+        response = cached_page(page) or request_page(page)
+        expected_page_size = min(PAGE_SIZE, total_count - (page - 1) * PAGE_SIZE)
+        if len(response.get("data", [])) != expected_page_size:
+            raise ValueError(f"Card API page {page} has an unexpected number of records")
         cards.extend(response.get("data", []))
+        if page % 10 == 0 or page == total_pages:
+            print(f"Downloaded card page {page}/{total_pages}")
 
     if not cards:
-        raise ValueError(f"No cards returned for set ID {set_id!r}")
+        raise ValueError("The card API returned no cards")
+    if len(cards) != total_count:
+        raise ValueError(
+            f"The card API reported {total_count} cards but returned {len(cards)}"
+        )
+    if len({card.get("id") for card in cards}) != len(cards):
+        raise ValueError("The card API returned duplicate card IDs")
     return cards
 
 
@@ -260,9 +306,15 @@ def _match_card(
 
 
 def build_drop_data(
-    rate_sets: list[dict[str, Any]], session: requests.Session
+    rate_sets: list[dict[str, Any]], api_cards: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    result_sets: list[dict[str, Any]] = []
+    api_cards_by_set: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for api_card in api_cards:
+        api_set = api_card.get("set")
+        if api_set and api_set.get("id"):
+            api_cards_by_set[api_set["id"]].append(api_card)
+
+    rate_by_card_id: dict[str, int] = {}
     unmatched_rates: list[dict[str, str | int]] = []
     for source_set in rate_sets:
         set_id = API_SET_IDS.get(source_set["slug"])
@@ -270,13 +322,17 @@ def build_drop_data(
             raise ValueError(
                 f"No Pokémon TCG API set ID configured for {source_set['name']!r}"
             )
-        api_cards = _api_cards(session, set_id)
-        rates_by_id: dict[str, int] = {}
+        set_cards = api_cards_by_set.get(set_id, [])
+        if not set_cards:
+            raise ValueError(
+                f"No cards found for {source_set['name']!r} (API set {set_id})"
+            )
+        set_rates_by_id: dict[str, int] = {}
 
         for tier in source_set["tiers"]:
             for source_card in tier["cards"]:
                 try:
-                    api_card = _match_card(source_card, tier["name"], api_cards)
+                    api_card = _match_card(source_card, tier["name"], set_cards)
                 except ValueError as error:
                     unmatched_rates.append(
                         {
@@ -291,45 +347,63 @@ def build_drop_data(
                 card_id = api_card.get("id")
                 if not card_id:
                     raise ValueError(f"Missing card ID for {source_card['name']!r}")
-                if card_id in rates_by_id:
+                if card_id in rate_by_card_id:
                     raise ValueError(f"Duplicate pull-rate mapping for card {card_id!r}")
-                rates_by_id[card_id] = source_card["pull_rate"]
+                rate_by_card_id[card_id] = source_card["pull_rate"]
+                set_rates_by_id[card_id] = source_card["pull_rate"]
 
-        total_probability = sum(1 / rate for rate in rates_by_id.values())
+        total_probability = sum(1 / rate for rate in set_rates_by_id.values())
         if total_probability > 1:
             raise ValueError(
                 f"Per-card rates for {source_set['name']} total "
                 f"{total_probability:.1%}, which cannot be represented as one pull"
             )
 
-        cards = []
-        for api_card in api_cards:
-            image_url = api_card.get("images", {}).get("large")
-            cards.append(
-                {
-                    "id": api_card["id"],
-                    "name": api_card["name"],
-                    "set_name": source_set["name"],
-                    "number": api_card.get("number"),
-                    "rarity": api_card.get("rarity"),
-                    "image_url": image_url,
-                    "pull_rate": rates_by_id.get(api_card["id"]),
-                }
-            )
+    sets_by_id: dict[str, dict[str, Any]] = {}
+    for api_card in api_cards:
+        api_set = api_card.get("set")
+        if not api_set or not api_set.get("id") or not api_set.get("name"):
+            continue
+        card_id = api_card.get("id")
+        name = api_card.get("name")
+        image_url = api_card.get("images", {}).get("large")
+        if not card_id or not name or not image_url:
+            continue
 
-        result_sets.append(
+        set_id = api_set["id"]
+        card_set = sets_by_id.setdefault(
+            set_id,
             {
-                "slug": source_set["slug"],
-                "name": source_set["name"],
-                "cards": cards,
+                "slug": set_id,
+                "name": api_set["name"],
+                "cards": [],
+            },
+        )
+        card_set["cards"].append(
+            {
+                "id": card_id,
+                "name": name,
+                "set_name": card_set["name"],
+                "number": api_card.get("number"),
+                "rarity": api_card.get("rarity"),
+                "image_url": image_url,
+                "pull_rate": rate_by_card_id.get(card_id),
             }
         )
+
+    result_sets = sorted(
+        sets_by_id.values(), key=lambda card_set: card_set["name"].casefold()
+    )
+    if not result_sets:
+        raise ValueError("No complete card records with artwork were found")
 
     return {
         "source": {
             "pull_rates": RATE_SOURCE_URL,
             "card_data": "https://pokemontcg.io/",
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "card_count": sum(len(card_set["cards"]) for card_set in result_sets),
+            "sets_with_card_rates": len(rate_sets),
         },
         "sets": result_sets,
         "unmatched_rates": unmatched_rates,
@@ -345,11 +419,16 @@ def main() -> None:
     response = session.get(RATE_SOURCE_URL, timeout=30)
     response.raise_for_status()
     rates = extract_rate_sets(response.text)
-    data = build_drop_data(rates, session)
+    api_cards = _all_api_cards(session)
+    data = build_drop_data(rates, api_cards)
     OUTPUT_PATH.write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    for cache_file in CACHE_DIR.glob("page-*"):
+        if cache_file.is_file():
+            cache_file.unlink()
+    CACHE_DIR.rmdir()
     print(f"Saved {sum(len(item['cards']) for item in data['sets'])} cards to {OUTPUT_PATH}")
     if data["unmatched_rates"]:
         print(
