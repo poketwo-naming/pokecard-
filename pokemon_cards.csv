@@ -1,0 +1,6 @@
+hp,image_url,name,price,rarity,set,type
+240,https://example.com/charizard.jpg,Charizard-GX,$15.99,GX,Burning Shadows,Fire
+60,https://example.com/pikachu.jpg,Pikachu,$2.50,Common,Base Set,Lightning
+100,https://example.com/blastoise.jpg,Blastoise,$8.99,Rare,Base Set,Water
+100,https://example.com/venusaur.jpg,Venusaur,$7.50,Rare,Base Set,Grass
+120,https://example.com/dragonite.jpg,Dragonite,$12.99,Rare,Neo Genesis,Dragon

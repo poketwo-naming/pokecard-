@@ -1,0 +1,47 @@
+{
+  "Charizard-GX": {
+    "name": "Charizard-GX",
+    "type": "Fire",
+    "hp": 240,
+    "image_url": "https://example.com/charizard.jpg",
+    "set": "Burning Shadows",
+    "rarity": "GX",
+    "price": "$15.99"
+  },
+  "Pikachu": {
+    "name": "Pikachu",
+    "type": "Lightning",
+    "hp": 60,
+    "image_url": "https://example.com/pikachu.jpg",
+    "set": "Base Set",
+    "rarity": "Common",
+    "price": "$2.50"
+  },
+  "Blastoise": {
+    "name": "Blastoise",
+    "type": "Water",
+    "hp": 100,
+    "image_url": "https://example.com/blastoise.jpg",
+    "set": "Base Set",
+    "rarity": "Rare",
+    "price": "$8.99"
+  },
+  "Venusaur": {
+    "name": "Venusaur",
+    "type": "Grass",
+    "hp": 100,
+    "image_url": "https://example.com/venusaur.jpg",
+    "set": "Base Set",
+    "rarity": "Rare",
+    "price": "$7.50"
+  },
+  "Dragonite": {
+    "name": "Dragonite",
+    "type": "Dragon",
+    "hp": 120,
+    "image_url": "https://example.com/dragonite.jpg",
+    "set": "Neo Genesis",
+    "rarity": "Rare",
+    "price": "$12.99"
+  }
+}

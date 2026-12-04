@@ -1,1 +1,317 @@
-# pokecard-
+# Pokémon TCG Card Scraper
+
+A Python-based scraper to download and organize Pokémon Trading Card Game (TCG) cards from the official Pokémon website.
+
+## Overview
+
+This project provides a `PokemonCardScraper` class that:
+- Downloads Pokémon cards from the official Pokémon TCG website
+- Stores card data in a dictionary/map structure
+- Exports data to JSON and CSV formats
+- Provides search and filtering capabilities
+- Handles cards indexed by name for easy access
+
+## Current Implementation
+
+The current version includes **mock data** for demonstration purposes, as the official Pokémon website uses JavaScript rendering and Incapsula bot protection that requires a headless browser for scraping.
+
+**Mock Data Included:**
+- Charizard-GX (Fire type)
+- Pikachu (Lightning type)
+- Blastoise (Water type)
+- Venusaur (Grass type)
+- Dragonite (Dragon type)
+
+## Installation
+
+```bash
+# Install dependencies
+pip install requests beautifulsoup4
+
+# Optional: For live scraping with Selenium
+pip install selenium
+```
+
+## Usage
+
+### Basic Usage
+
+```python
+from main import PokemonCardScraper
+
+# Create scraper instance with mock data
+scraper = PokemonCardScraper(use_mock_data=True)
+
+# Load/scrape cards
+result = scraper.scrape_all_cards()
+
+# Access all cards as a map
+all_cards = scraper.cards
+# Output: {"Charizard-GX": {...}, "Pikachu": {...}, ...}
+
+# Get a specific card
+card = scraper.get_card('Charizard-GX')
+print(card)
+# Output: {'name': 'Charizard-GX', 'type': 'Fire', 'hp': 240, ...}
+
+# Filter by type
+fire_cards = scraper.get_cards_by_type('Fire')
+# Output: {"Charizard-GX": {...}}
+
+# Search cards
+results = scraper.search_cards('pikachu')
+# Output: {"Pikachu": {...}}
+
+# Export data
+scraper.save_to_json('pokemon_cards.json')
+scraper.save_to_csv('pokemon_cards.csv')
+```
+
+### Run the Script
+
+```bash
+python3 main.py
+```
+
+This will:
+1. Load mock card data
+2. Display a summary of all cards
+3. Save data to `pokemon_cards.json` and `pokemon_cards.csv`
+
+## Data Structure
+
+Each card is stored as a dictionary with the following fields:
+
+```json
+{
+  "name": "Charizard-GX",
+  "type": "Fire",
+  "hp": 240,
+  "image_url": "https://example.com/charizard.jpg",
+  "set": "Burning Shadows",
+  "rarity": "GX",
+  "price": "$15.99"
+}
+```
+
+The main data structure is a **map/dictionary** indexed by card name:
+
+```python
+cards = {
+  "Charizard-GX": {...},
+  "Pikachu": {...},
+  "Blastoise": {...},
+  ...
+}
+```
+
+## Scraping Live Data
+
+To scrape **live data** from pokemon.com, you'll need to use Selenium to handle JavaScript rendering and bot protection:
+
+### Setup Selenium
+
+```bash
+# Install Selenium and ChromeDriver
+pip install selenium
+
+# Download ChromeDriver from: https://chromedriver.chromium.org/
+# Or use webdriver-manager for automatic driver management
+pip install webdriver-manager
+```
+
+### Create a Selenium-based Scraper
+
+Create a new file `scraper_selenium.py`:
+
+```python
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from webdriver_manager.chrome import ChromeDriverManager
+from selenium.webdriver.chrome.service import Service
+import json
+import time
+
+class PokemonCardSeleniumScraper:
+    def __init__(self):
+        options = webdriver.ChromeOptions()
+        options.add_argument('--headless')  # Run in background
+        options.add_argument('--no-sandbox')
+        options.add_argument('--disable-dev-shm-usage')
+        
+        service = Service(ChromeDriverManager().install())
+        self.driver = webdriver.Chrome(service=service, options=options)
+    
+    def scrape_live(self):
+        """Scrape live cards from pokemon.com"""
+        url = "https://www.pokemon.com/us/pokemon-tcg/pokemon-cards?cardName=&cardText=&evolvesFrom=&card-grass=on&card-fire=on&card-water=on&card-lightning=on&card-psychic=on&card-fighting=on&card-darkness=on&card-metal=on&card-colorless=on&card-fairy=on&card-dragon=on&simpleSubmit=&particularArtist="
+        
+        self.driver.get(url)
+        
+        # Wait for cards to load
+        WebDriverWait(self.driver, 10).until(
+            EC.presence_of_all_elements_located((By.CLASS_NAME, "card-container"))
+        )
+        
+        time.sleep(2)  # Allow extra time for all images to load
+        
+        # Extract card data
+        cards = {}
+        card_elements = self.driver.find_elements(By.CLASS_NAME, "card-container")
+        
+        for element in card_elements:
+            try:
+                name = element.find_element(By.CLASS_NAME, "card-name").text
+                card_type = element.find_element(By.CLASS_NAME, "card-type").text
+                price = element.find_element(By.CLASS_NAME, "price").text
+                image_url = element.find_element(By.TAG_NAME, "img").get_attribute("src")
+                
+                cards[name] = {
+                    "name": name,
+                    "type": card_type,
+                    "price": price,
+                    "image_url": image_url
+                }
+            except Exception as e:
+                print(f"Error extracting card: {e}")
+                continue
+        
+        self.driver.quit()
+        return cards
+
+# Usage
+# scraper = PokemonCardSeleniumScraper()
+# cards = scraper.scrape_live()
+# with open('live_cards.json', 'w') as f:
+#     json.dump(cards, f, indent=2)
+```
+
+### Alternative: Use Official API
+
+Check if Pokémon offers an official API:
+- [Pokémon TCG API](https://docs.pokemontcg.io/) - Free API for TCG data
+- [Pokémon API](https://pokeapi.co/) - For general Pokémon data
+
+## API Methods
+
+### `PokemonCardScraper`
+
+#### `__init__(use_mock_data=True)`
+Initialize the scraper with optional mock data.
+
+#### `scrape_all_cards(params=None, use_live=False)`
+Scrape or load cards. Returns a dictionary with total count and timestamp.
+
+```python
+result = scraper.scrape_all_cards(use_live=False)
+# Returns: {'total': 5, 'cards': {...}, 'fetched_at': '2024-01-01 12:00:00', ...}
+```
+
+#### `get_card(name: str)`
+Retrieve a specific card by name.
+
+```python
+card = scraper.get_card('Pikachu')
+```
+
+#### `get_cards_by_type(card_type: str)`
+Get all cards of a specific type (returns a map/dict).
+
+```python
+fire_cards = scraper.get_cards_by_type('Fire')
+```
+
+#### `search_cards(query: str)`
+Search cards by name or any property (returns a map/dict).
+
+```python
+results = scraper.search_cards('rare')
+```
+
+#### `save_to_json(filename='pokemon_cards.json')`
+Export cards to JSON format.
+
+#### `save_to_csv(filename='pokemon_cards.csv')`
+Export cards to CSV format.
+
+#### `print_summary()`
+Display a formatted summary of all cards.
+
+## Output Files
+
+### pokemon_cards.json
+Complete card data in JSON format, indexed by card name.
+
+```json
+{
+  "Charizard-GX": {
+    "name": "Charizard-GX",
+    "type": "Fire",
+    "hp": 240,
+    ...
+  },
+  ...
+}
+```
+
+### pokemon_cards.csv
+Card data in CSV format with headers.
+
+```
+name,type,hp,image_url,...
+Charizard-GX,Fire,240,https://example.com/charizard.jpg,...
+...
+```
+
+## Troubleshooting
+
+### "No cards found"
+- The website structure may have changed. Check the HTML structure and update selectors in `_extract_card_info()`.
+- Try using the Selenium-based approach for JavaScript-rendered content.
+
+### "Incapsula bot protection"
+- Use Selenium with a real browser instance
+- Add delays between requests
+- Rotate user agents
+- Consider using official APIs instead
+
+### Dependencies Issues
+```bash
+# Ensure all dependencies are installed
+pip install -r requirements.txt
+
+# Or install individually
+pip install requests beautifulsoup4 selenium webdriver-manager
+```
+
+## Project Structure
+
+```
+pokecard-/
+├── main.py                 # Main scraper class and entry point
+├── pokemon_cards.json      # Exported card data (JSON)
+├── pokemon_cards.csv       # Exported card data (CSV)
+├── scraper_selenium.py     # Optional: Selenium-based scraper
+└── README.md              # This file
+```
+
+## Notes
+
+- **Current State**: Uses mock data for demonstration
+- **Future Enhancement**: Implement live scraping with Selenium or use official Pokémon TCG API
+- **Bot Protection**: The official Pokémon website has Incapsula bot protection
+- **Rate Limiting**: If implementing live scraping, add delays to respect server load
+
+## License
+
+This project is for educational purposes only. Respect the terms of service of pokémon.com and ensure compliance with their robots.txt and legal requirements before scraping.
+
+## Related Resources
+
+- [Official Pokémon TCG](https://www.pokemon.com/us/pokemon-tcg/)
+- [Pokémon TCG API](https://docs.pokemontcg.io/)
+- [Pokémon API](https://pokeapi.co/)
+- [Selenium Documentation](https://selenium-python.readthedocs.io/)
+- [BeautifulSoup Documentation](https://www.crummy.com/software/BeautifulSoup/bs4/doc/)
