@@ -67,6 +67,40 @@ scraper.save_to_json('pokemon_cards.json')
 scraper.save_to_csv('pokemon_cards.csv')
 ```
 
+### Discord Card Drops
+
+The optional Discord bot supports `p!drop` (or `p!d`) and displays three cards
+with their artwork in one message. It imports per-card odds from the
+[Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
+and card artwork/details from the [Pokémon TCG API](https://pokemontcg.io/).
+Rate entries that cannot be matched unambiguously to a card record are reported
+in `drop_cards.json` and omitted rather than attached to the wrong card.
+
+Install the requirements and build the local card catalog:
+
+```bash
+pip install -r requirements.txt
+python3 sync_drop_data.py
+```
+
+Set `DISCORD_BOT_TOKEN` to your bot token and enable the Message Content Intent
+for the bot in the Discord Developer Portal, then start it:
+
+```bash
+export DISCORD_BOT_TOKEN="your-token"
+python3 drop_bot.py
+```
+
+`p!drop` uses the first calculator set by default. Choose a set explicitly with
+`p!drop Perfect Order`; use `p!sets` to list all available sets. You can also
+set the default with `DROP_SET`.
+
+Each command performs one pull-rate roll for its selected set, then fills the
+other two displayed card slots with cards that have no per-card rate entry.
+Therefore a card listed as `1 in N` has a `1/N` chance per command, and its
+chance of appearing after `D` commands is `1 - (1 - 1/N)^D`. Random drops are
+not guaranteed, even when the displayed cumulative chance rounds to 100%.
+
 ### Run the Script
 
 ```bash
