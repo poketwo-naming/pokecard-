@@ -148,28 +148,30 @@ class InventoryStore:
             )
         return drop_id
 
-    def set_drop_message(self, drop_id: str, message_id: int) -> None:
+    def set_drop_message(
+        self, drop_id: str, message_id: int, expires_at: int
+    ) -> None:
         with self._connection() as connection:
             result = connection.execute(
-                "UPDATE drop_sessions SET message_id = ? WHERE drop_id = ?",
-                (message_id, drop_id),
+                "UPDATE drop_sessions SET message_id = ?, expires_at = ? WHERE drop_id = ?",
+                (message_id, expires_at, drop_id),
             )
             if result.rowcount != 1:
                 raise DropExpiredError("This drop is no longer available.")
 
-    def active_drops(self, now: int | None = None) -> list[dict[str, Any]]:
+    def pending_drops(self, now: int | None = None) -> list[dict[str, Any]]:
         current_time = int(time.time()) if now is None else now
         with self._connection() as connection:
             connection.execute(
-                "DELETE FROM drop_sessions WHERE expires_at <= ?", (current_time,)
+                "DELETE FROM drop_sessions WHERE expires_at <= ? AND message_id IS NULL",
+                (current_time,),
             )
             rows = connection.execute(
                 """
-                SELECT drop_id, message_id, cards_json, expires_at
+                SELECT drop_id, channel_id, message_id, cards_json, expires_at
                 FROM drop_sessions
-                WHERE expires_at > ? AND message_id IS NOT NULL
+                WHERE message_id IS NOT NULL
                 """,
-                (current_time,),
             ).fetchall()
             drops = []
             for row in rows:
@@ -180,6 +182,7 @@ class InventoryStore:
                 drops.append(
                     {
                         "drop_id": row["drop_id"],
+                        "channel_id": row["channel_id"],
                         "message_id": row["message_id"],
                         "cards": json.loads(row["cards_json"]),
                         "expires_at": row["expires_at"],
@@ -187,6 +190,12 @@ class InventoryStore:
                     }
                 )
             return drops
+
+    def remove_drop(self, drop_id: str) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "DELETE FROM drop_sessions WHERE drop_id = ?", (drop_id,)
+            )
 
     def claim_card(
         self,

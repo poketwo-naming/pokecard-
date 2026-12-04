@@ -61,6 +61,25 @@ class InventoryStoreTests(unittest.TestCase):
         with self.assertRaises(DropExpiredError):
             self.store.claim_card(drop_id, 0, owner_id=42, now=10)
 
+    def test_expired_published_drops_remain_until_buttons_are_removed(self):
+        drop_id = self.store.create_drop(123, cards(), expires_at=10)
+        self.store.set_drop_message(drop_id, 456, expires_at=20)
+        unpublished = self.store.create_drop(123, cards(), expires_at=10)
+
+        pending = self.store.pending_drops(now=20)
+
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["drop_id"], drop_id)
+        self.assertEqual(pending[0]["channel_id"], 123)
+        self.assertEqual(pending[0]["message_id"], 456)
+        self.assertEqual(pending[0]["expires_at"], 20)
+        with self.assertRaises(DropExpiredError):
+            self.store.claim_card(drop_id, 0, owner_id=42, now=20)
+        with self.assertRaises(DropExpiredError):
+            self.store.set_drop_message(unpublished, 789, expires_at=30)
+        self.store.remove_drop(drop_id)
+        self.assertEqual(self.store.pending_drops(now=20), [])
+
     def test_user_can_claim_again_after_ten_minutes(self):
         first_drop = self.store.create_drop(1, cards(), expires_at=2000)
         second_drop = self.store.create_drop(1, cards(), expires_at=2000)

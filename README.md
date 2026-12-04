@@ -77,8 +77,10 @@ are saved to the local SQLite inventory with a unique code for each copy.
 to view page two. The inventory is a Discord embed; each row shows a card
 symbol, card name, set name, global print number for that exact card, and its
 unique copy code.
-Successful claims are announced publicly in the channel. Claims expire after
-15 minutes. Each user can run `p!drop`/`p!d` once every 20 minutes and claim
+Successful claims are announced publicly in the channel. Drops expire after
+one minute, and their buttons are removed automatically. If the bot is offline
+at expiry, it removes the buttons when it reconnects. Each user can run
+`p!drop`/`p!d` once every 20 minutes and claim
 one card every 10 minutes.
 
 The bot imports per-card odds from the

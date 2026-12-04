@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -27,7 +28,8 @@ INVENTORY_DB_PATH = Path(
         "INVENTORY_DB_PATH", Path(__file__).with_name("inventory.sqlite3")
     )
 )
-DROP_CLAIM_TIMEOUT_SECONDS = int(os.environ.get("DROP_CLAIM_TIMEOUT_SECONDS", "900"))
+DROP_CLAIM_TIMEOUT_SECONDS = 60
+logger = logging.getLogger(__name__)
 
 
 def create_inventory_embed(
@@ -92,6 +94,7 @@ class DropClaimView(discord.ui.View):
         self.drop_id = drop_id
         self.cards = cards
         self.expires_at = expires_at
+        self.lock = asyncio.Lock()
         self.claimed_slots = claimed_slots or set()
         for slot in range(3):
             self.add_item(
@@ -99,6 +102,12 @@ class DropClaimView(discord.ui.View):
             )
 
     async def claim(
+        self, interaction: discord.Interaction, button: ClaimCardButton
+    ) -> None:
+        async with self.lock:
+            await self._claim(interaction, button)
+
+    async def _claim(
         self, interaction: discord.Interaction, button: ClaimCardButton
     ) -> None:
         try:
@@ -121,10 +130,7 @@ class DropClaimView(discord.ui.View):
             )
             return
         except DropExpiredError:
-            self.claimed_slots.update(range(3))
-            for child in self.children:
-                child.disabled = True
-            await interaction.response.edit_message(view=self)
+            await interaction.response.edit_message(view=None)
             await interaction.followup.send("This drop has expired.", ephemeral=True)
             return
 
@@ -134,6 +140,28 @@ class DropClaimView(discord.ui.View):
         await interaction.followup.send(
             f"{interaction.user.mention} has claimed **{card['name']}**."
         )
+
+
+async def expire_drop_message(
+    store: InventoryStore,
+    drop_id: str,
+    message: discord.Message | discord.PartialMessage,
+    expires_at: float,
+    lock: asyncio.Lock,
+) -> None:
+    await asyncio.sleep(max(0, expires_at - time.time()))
+    while True:
+        try:
+            async with lock:
+                await message.edit(view=None)
+        except discord.NotFound:
+            pass
+        except discord.HTTPException:
+            logger.exception("Could not remove expired drop buttons for %s", drop_id)
+            await asyncio.sleep(30)
+            continue
+        store.remove_drop(drop_id)
+        return
 
 
 def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
@@ -172,23 +200,47 @@ def create_bot(
     bot = commands.Bot(command_prefix=("p!", "P!"), intents=intents)
 
     restored_drop_ids: set[str] = set()
+    expiry_tasks: set[asyncio.Task[None]] = set()
+
+    def schedule_expiry(
+        drop_id: str,
+        message: discord.Message | discord.PartialMessage,
+        expires_at: int,
+        lock: asyncio.Lock,
+    ) -> None:
+        task = asyncio.create_task(
+            expire_drop_message(store, drop_id, message, expires_at, lock)
+        )
+        expiry_tasks.add(task)
+        restored_drop_ids.add(drop_id)
+
+        def expiry_done(completed: asyncio.Task[None]) -> None:
+            expiry_tasks.discard(completed)
+            restored_drop_ids.discard(drop_id)
+
+        task.add_done_callback(expiry_done)
 
     @bot.event
     async def on_ready() -> None:
-        for drop in store.active_drops():
+        for drop in store.pending_drops():
             if drop["drop_id"] in restored_drop_ids:
                 continue
-            bot.add_view(
-                DropClaimView(
-                    store,
-                    drop["drop_id"],
-                    drop["cards"],
-                    drop["expires_at"],
-                    drop["claimed_slots"],
-                ),
-                message_id=drop["message_id"],
+            view = DropClaimView(
+                store,
+                drop["drop_id"],
+                drop["cards"],
+                drop["expires_at"],
+                drop["claimed_slots"],
             )
-            restored_drop_ids.add(drop["drop_id"])
+            if drop["expires_at"] > time.time():
+                bot.add_view(view, message_id=drop["message_id"])
+            channel = bot.get_partial_messageable(drop["channel_id"])
+            schedule_expiry(
+                drop["drop_id"],
+                channel.get_partial_message(drop["message_id"]),
+                drop["expires_at"],
+                view.lock,
+            )
 
     @bot.command(name="sets")
     async def list_sets(ctx: commands.Context) -> None:
@@ -244,7 +296,10 @@ def create_bot(
         drop_id = store.create_drop(ctx.channel.id, cards, expires_at)
         view = DropClaimView(store, drop_id, cards, expires_at)
         message = await ctx.send(file=discord.File(image, filename="drop.png"), view=view)
-        store.set_drop_message(drop_id, message.id)
+        expires_at = math.ceil(time.time() + DROP_CLAIM_TIMEOUT_SECONDS)
+        view.expires_at = expires_at
+        store.set_drop_message(drop_id, message.id, expires_at)
+        schedule_expiry(drop_id, message, expires_at, view.lock)
 
     @drop.error
     async def drop_error(ctx: commands.Context, error: commands.CommandError) -> None:
@@ -263,9 +318,6 @@ def main() -> None:
     token = os.environ.get("DISCORD_BOT_TOKEN")
     if not token:
         raise RuntimeError("Set the DISCORD_BOT_TOKEN environment variable before starting the bot")
-
-    if DROP_CLAIM_TIMEOUT_SECONDS < 1:
-        raise ValueError("DROP_CLAIM_TIMEOUT_SECONDS must be at least 1")
 
     sets = load_drop_data()
     store = InventoryStore(INVENTORY_DB_PATH)
