@@ -74,8 +74,9 @@ with their artwork side by side in one image. Each drop has three numbered
 buttons; the first person to click each button claims that card. Claimed cards
 are saved to the local SQLite inventory with a unique code for each copy.
 `p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
-to view page two. Each row shows a small card image, card name, set name, and
-global print number for that exact card, followed by its unique copy code.
+to view page two. The inventory is a Discord embed; each row shows a card
+symbol, card name, set name, global print number for that exact card, and its
+unique copy code.
 Successful claims are announced publicly in the channel. Claims expire after
 15 minutes. Each user can run `p!drop`/`p!d` once every 20 minutes and claim
 one card every 10 minutes.

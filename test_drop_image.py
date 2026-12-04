@@ -7,11 +7,8 @@ from PIL import Image
 from drop_image import (
     CARD_SIZE,
     GAP,
-    INVENTORY_ROW_HEIGHT,
-    INVENTORY_WIDTH,
     PADDING,
     create_drop_image,
-    create_inventory_image,
 )
 
 
@@ -49,37 +46,6 @@ class DropImageTests(unittest.TestCase):
     def test_requires_exactly_three_cards(self):
         with self.assertRaises(ValueError):
             create_drop_image([])
-
-    @patch("drop_image.requests.get")
-    def test_inventory_image_shows_small_cards_in_rows(self, get):
-        response = Mock()
-        response.content = image_bytes((100, 120, 140))
-        get.return_value = response
-
-        result = create_inventory_image(
-            [
-                {
-                    "image_url": "https://cards.example/pikachu.png",
-                    "name": "Pikachu",
-                    "set_name": "Perfect Order",
-                    "card_code": "ABC123",
-                    "print_number": 41,
-                }
-            ],
-            page=1,
-            total_pages=1,
-        )
-
-        with Image.open(result) as image:
-            self.assertEqual(
-                image.size, (INVENTORY_WIDTH, 44 + INVENTORY_ROW_HEIGHT)
-            )
-        get.assert_called_once()
-
-    def test_inventory_image_rejects_more_than_twenty_cards(self):
-        with self.assertRaises(ValueError):
-            create_inventory_image([{}] * 21, page=1, total_pages=2)
-
 
 if __name__ == "__main__":
     unittest.main()

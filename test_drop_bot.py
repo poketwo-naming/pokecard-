@@ -4,7 +4,7 @@ from pathlib import Path
 
 from discord.ext import commands
 
-from drop_bot import create_bot
+from drop_bot import create_bot, create_inventory_embed
 from inventory_store import InventoryStore
 
 
@@ -24,6 +24,27 @@ class DropCommandTests(unittest.TestCase):
         self.assertEqual(drop._buckets._cooldown.rate, 1)
         self.assertEqual(drop._buckets._cooldown.per, 20 * 60)
         self.assertIs(drop._buckets.type, commands.BucketType.user)
+
+    def test_inventory_is_an_embed_with_card_details(self):
+        embed = create_inventory_embed(
+            [
+                {
+                    "name": "Pikachu",
+                    "set_name": "Perfect Order",
+                    "print_number": 41,
+                    "card_code": "ABC123",
+                }
+            ],
+            page=1,
+            total_pages=2,
+            total=21,
+        )
+
+        self.assertIn("Pikachu", embed.description)
+        self.assertIn("Perfect Order", embed.description)
+        self.assertIn("Print #41", embed.description)
+        self.assertIn("ABC123", embed.description)
+        self.assertFalse(embed.image.url)
 
 
 if __name__ == "__main__":

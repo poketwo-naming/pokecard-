@@ -10,7 +10,7 @@ import discord
 import requests
 from discord.ext import commands
 
-from drop_image import create_drop_image, create_inventory_image
+from drop_image import create_drop_image
 from drop_logic import choose_rated_card, draw_drop
 from inventory_store import (
     CardAlreadyClaimedError,
@@ -27,6 +27,27 @@ INVENTORY_DB_PATH = Path(
     )
 )
 DROP_CLAIM_TIMEOUT_SECONDS = int(os.environ.get("DROP_CLAIM_TIMEOUT_SECONDS", "900"))
+
+
+def create_inventory_embed(
+    cards: list[dict[str, Any]], page: int, total_pages: int, total: int
+) -> discord.Embed:
+    if cards:
+        description = "\n".join(
+            f"🃏 **{card['name']}** · {card['set_name']} · "
+            f"Print #{card['print_number']} · `{card['card_code']}`"
+            for card in cards
+        )
+    else:
+        description = "Your Pokédex is empty. Claim a card from a `p!drop`."
+
+    embed = discord.Embed(
+        title=f"Pokédex · Page {page}/{total_pages}",
+        description=description,
+        color=discord.Color.gold(),
+    )
+    embed.set_footer(text=f"{total} card(s) · 20 cards per page")
+    return embed
 
 
 class ClaimCardButton(discord.ui.Button):
@@ -176,19 +197,10 @@ def create_bot(
                 "use `p!dex <page>` to view another page."
             )
             return
-        if not cards:
-            await ctx.send("Your Pokédex is empty. Claim a card from a `p!drop`.")
-            return
 
-        try:
-            image = await asyncio.to_thread(
-                create_inventory_image, cards, page, total_pages
-            )
-        except (requests.RequestException, OSError, ValueError) as error:
-            await ctx.send(f"Couldn't load your Pokédex images: {error}")
-            return
-
-        await ctx.send(file=discord.File(image, filename=f"dex-{page}.png"))
+        await ctx.send(
+            embed=create_inventory_embed(cards, page, total_pages, total)
+        )
 
     @bot.command(name="drop", aliases=["d"])
     @commands.cooldown(1, 20 * 60, commands.BucketType.user)
