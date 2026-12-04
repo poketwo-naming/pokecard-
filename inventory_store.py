@@ -18,6 +18,12 @@ class CardAlreadyClaimedError(Exception):
     pass
 
 
+class CardClaimCooldownError(Exception):
+    def __init__(self, retry_after: int):
+        self.retry_after = retry_after
+        super().__init__("You are on cooldown for claiming cards.")
+
+
 class InventoryStore:
     def __init__(self, path: Path):
         self.path = path
@@ -63,6 +69,12 @@ class InventoryStore:
                 CREATE TABLE IF NOT EXISTS card_prints (
                     card_id TEXT PRIMARY KEY,
                     print_count INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS user_cooldowns (
+                    owner_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    available_at INTEGER NOT NULL,
+                    PRIMARY KEY(owner_id, action)
                 );
                 CREATE INDEX IF NOT EXISTS inventory_owner_idx
                     ON inventory(owner_id, claimed_at, card_code);
@@ -177,8 +189,15 @@ class InventoryStore:
             return drops
 
     def claim_card(
-        self, drop_id: str, slot: int, owner_id: int, now: int | None = None
+        self,
+        drop_id: str,
+        slot: int,
+        owner_id: int,
+        now: int | None = None,
+        cooldown_seconds: int = 600,
     ) -> dict[str, Any]:
+        if cooldown_seconds < 0:
+            raise ValueError("Cooldown duration cannot be negative")
         current_time = int(time.time()) if now is None else now
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -202,6 +221,18 @@ class InventoryStore:
                 ).fetchone()
                 if already_claimed:
                     raise CardAlreadyClaimedError("That card has already been claimed.")
+
+                cooldown = connection.execute(
+                    """
+                    SELECT available_at FROM user_cooldowns
+                    WHERE owner_id = ? AND action = 'claim'
+                    """,
+                    (owner_id,),
+                ).fetchone()
+                if cooldown and cooldown["available_at"] > current_time:
+                    raise CardClaimCooldownError(
+                        cooldown["available_at"] - current_time
+                    )
 
                 card = json.loads(drop["cards_json"])[slot]
                 card_code = uuid.uuid4().hex[:12].upper()
@@ -252,6 +283,15 @@ class InventoryStore:
                     VALUES (?, ?, ?, ?)
                     """,
                     (drop_id, slot, owner_id, card_code),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO user_cooldowns(owner_id, action, available_at)
+                    VALUES (?, 'claim', ?)
+                    ON CONFLICT(owner_id, action) DO UPDATE SET
+                        available_at = excluded.available_at
+                    """,
+                    (owner_id, current_time + cooldown_seconds),
                 )
                 connection.commit()
             finally:

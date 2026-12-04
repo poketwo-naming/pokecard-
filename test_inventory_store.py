@@ -5,6 +5,7 @@ from pathlib import Path
 
 from inventory_store import (
     CardAlreadyClaimedError,
+    CardClaimCooldownError,
     DropExpiredError,
     InventoryStore,
 )
@@ -60,11 +61,29 @@ class InventoryStoreTests(unittest.TestCase):
         with self.assertRaises(DropExpiredError):
             self.store.claim_card(drop_id, 0, owner_id=42, now=10)
 
+    def test_user_can_claim_again_after_ten_minutes(self):
+        first_drop = self.store.create_drop(1, cards(), expires_at=2000)
+        second_drop = self.store.create_drop(1, cards(), expires_at=2000)
+        self.store.claim_card(first_drop, 0, owner_id=42, now=10)
+        restarted_store = InventoryStore(self.store.path)
+        restarted_store.initialize()
+
+        with self.assertRaises(CardClaimCooldownError) as error:
+            restarted_store.claim_card(second_drop, 0, owner_id=42, now=609)
+        self.assertEqual(error.exception.retry_after, 1)
+
+        next_card = restarted_store.claim_card(
+            second_drop, 0, owner_id=42, now=610
+        )
+        self.assertEqual(next_card["print_number"], 2)
+
     def test_inventory_pages_are_capped_at_twenty_cards(self):
         for _ in range(7):
             drop_id = self.store.create_drop(1, cards(), expires_at=100)
             for slot in range(3):
-                self.store.claim_card(drop_id, slot, owner_id=42, now=10)
+                self.store.claim_card(
+                    drop_id, slot, owner_id=42, now=10, cooldown_seconds=0
+                )
 
         total, first_page = self.store.inventory_page(owner_id=42, page=1)
         _, second_page = self.store.inventory_page(owner_id=42, page=2)

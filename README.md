@@ -77,7 +77,8 @@ are saved to the local SQLite inventory with a unique code for each copy.
 to view page two. Each row shows a small card image, card name, set name, and
 global print number for that exact card, followed by its unique copy code.
 Successful claims are announced publicly in the channel. Claims expire after
-15 minutes.
+15 minutes. Each user can run `p!drop`/`p!d` once every 20 minutes and claim
+one card every 10 minutes.
 
 The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)

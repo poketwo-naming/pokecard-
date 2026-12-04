@@ -14,6 +14,7 @@ from drop_image import create_drop_image, create_inventory_image
 from drop_logic import choose_rated_card, draw_drop
 from inventory_store import (
     CardAlreadyClaimedError,
+    CardClaimCooldownError,
     DropExpiredError,
     InventoryStore,
 )
@@ -76,6 +77,13 @@ class DropClaimView(discord.ui.View):
             await interaction.response.edit_message(view=self)
             await interaction.followup.send(
                 "That card has already been claimed.", ephemeral=True
+            )
+            return
+        except CardClaimCooldownError as error:
+            minutes, seconds = divmod(error.retry_after, 60)
+            await interaction.response.send_message(
+                f"You can claim another card in {minutes}m {seconds}s.",
+                ephemeral=True,
             )
             return
         except DropExpiredError:
@@ -183,6 +191,7 @@ def create_bot(
         await ctx.send(file=discord.File(image, filename=f"dex-{page}.png"))
 
     @bot.command(name="drop", aliases=["d"])
+    @commands.cooldown(1, 20 * 60, commands.BucketType.user)
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
         selected_name = set_name or default_set_name
         card_set = sets_by_name.get(selected_name.casefold())
@@ -205,6 +214,16 @@ def create_bot(
         view = DropClaimView(store, drop_id, cards, expires_at)
         message = await ctx.send(file=discord.File(image, filename="drop.png"), view=view)
         store.set_drop_message(drop_id, message.id)
+
+    @drop.error
+    async def drop_error(ctx: commands.Context, error: commands.CommandError) -> None:
+        if isinstance(error, commands.CommandOnCooldown):
+            minutes, seconds = divmod(math.ceil(error.retry_after), 60)
+            await ctx.send(
+                f"You can drop cards again in {minutes}m {seconds}s."
+            )
+            return
+        raise error
 
     return bot
 
