@@ -1,0 +1,506 @@
+card_number,hp,id,image_url,name,rarity,set,type,variant
+1,61,1,https://example.com/cards/1.jpg,Pikachu,Common,Base Set,Water,Common
+2,62,2,https://example.com/cards/2.jpg,Pikachu,Uncommon,Base Set,Grass,Uncommon
+3,63,3,https://example.com/cards/3.jpg,Pikachu,Rare,Base Set,Lightning,Rare
+4,64,4,https://example.com/cards/4.jpg,Pikachu,Holo Rare,Base Set,Psychic,Holo Rare
+5,65,5,https://example.com/cards/5.jpg,Pikachu,Rare Holo EX,Base Set,Fighting,Rare Holo EX
+6,66,6,https://example.com/cards/6.jpg,Charizard,Common,Base Set,Darkness,Common
+7,67,7,https://example.com/cards/7.jpg,Charizard,Uncommon,Base Set,Metal,Uncommon
+8,68,8,https://example.com/cards/8.jpg,Charizard,Rare,Base Set,Colorless,Rare
+9,69,9,https://example.com/cards/9.jpg,Charizard,Holo Rare,Base Set,Fairy,Holo Rare
+10,70,10,https://example.com/cards/10.jpg,Charizard,Rare Holo EX,Base Set,Dragon,Rare Holo EX
+11,71,11,https://example.com/cards/11.jpg,Blastoise,Common,Base Set,Normal,Common
+12,72,12,https://example.com/cards/12.jpg,Blastoise,Uncommon,Base Set,Fire,Uncommon
+13,73,13,https://example.com/cards/13.jpg,Blastoise,Rare,Base Set,Water,Rare
+14,74,14,https://example.com/cards/14.jpg,Blastoise,Holo Rare,Base Set,Grass,Holo Rare
+15,75,15,https://example.com/cards/15.jpg,Blastoise,Rare Holo EX,Base Set,Lightning,Rare Holo EX
+16,76,16,https://example.com/cards/16.jpg,Venusaur,Common,Base Set,Psychic,Common
+17,77,17,https://example.com/cards/17.jpg,Venusaur,Uncommon,Base Set,Fighting,Uncommon
+18,78,18,https://example.com/cards/18.jpg,Venusaur,Rare,Base Set,Darkness,Rare
+19,79,19,https://example.com/cards/19.jpg,Venusaur,Holo Rare,Base Set,Metal,Holo Rare
+20,80,20,https://example.com/cards/20.jpg,Venusaur,Rare Holo EX,Base Set,Colorless,Rare Holo EX
+21,81,21,https://example.com/cards/21.jpg,Arcanine,Common,Base Set,Fairy,Common
+22,82,22,https://example.com/cards/22.jpg,Arcanine,Uncommon,Base Set,Dragon,Uncommon
+23,83,23,https://example.com/cards/23.jpg,Arcanine,Rare,Base Set,Normal,Rare
+24,84,24,https://example.com/cards/24.jpg,Arcanine,Holo Rare,Base Set,Fire,Holo Rare
+25,85,25,https://example.com/cards/25.jpg,Arcanine,Rare Holo EX,Base Set,Water,Rare Holo EX
+26,86,26,https://example.com/cards/26.jpg,Lapras,Common,Base Set,Grass,Common
+27,87,27,https://example.com/cards/27.jpg,Lapras,Uncommon,Base Set,Lightning,Uncommon
+28,88,28,https://example.com/cards/28.jpg,Lapras,Rare,Base Set,Psychic,Rare
+29,89,29,https://example.com/cards/29.jpg,Lapras,Holo Rare,Base Set,Fighting,Holo Rare
+30,90,30,https://example.com/cards/30.jpg,Lapras,Rare Holo EX,Base Set,Darkness,Rare Holo EX
+31,91,31,https://example.com/cards/31.jpg,Snorlax,Common,Base Set,Metal,Common
+32,92,32,https://example.com/cards/32.jpg,Snorlax,Uncommon,Base Set,Colorless,Uncommon
+33,93,33,https://example.com/cards/33.jpg,Snorlax,Rare,Base Set,Fairy,Rare
+34,94,34,https://example.com/cards/34.jpg,Snorlax,Holo Rare,Base Set,Dragon,Holo Rare
+35,95,35,https://example.com/cards/35.jpg,Snorlax,Rare Holo EX,Base Set,Normal,Rare Holo EX
+36,96,36,https://example.com/cards/36.jpg,Articuno,Common,Base Set,Fire,Common
+37,97,37,https://example.com/cards/37.jpg,Articuno,Uncommon,Base Set,Water,Uncommon
+38,98,38,https://example.com/cards/38.jpg,Articuno,Rare,Base Set,Grass,Rare
+39,99,39,https://example.com/cards/39.jpg,Articuno,Holo Rare,Base Set,Lightning,Holo Rare
+40,100,40,https://example.com/cards/40.jpg,Articuno,Rare Holo EX,Base Set,Psychic,Rare Holo EX
+41,101,41,https://example.com/cards/41.jpg,Zapdos,Common,Base Set,Fighting,Common
+42,102,42,https://example.com/cards/42.jpg,Zapdos,Uncommon,Base Set,Darkness,Uncommon
+43,103,43,https://example.com/cards/43.jpg,Zapdos,Rare,Base Set,Metal,Rare
+44,104,44,https://example.com/cards/44.jpg,Zapdos,Holo Rare,Base Set,Colorless,Holo Rare
+45,105,45,https://example.com/cards/45.jpg,Zapdos,Rare Holo EX,Base Set,Fairy,Rare Holo EX
+46,106,46,https://example.com/cards/46.jpg,Moltres,Common,Base Set,Dragon,Common
+47,107,47,https://example.com/cards/47.jpg,Moltres,Uncommon,Base Set,Normal,Uncommon
+48,108,48,https://example.com/cards/48.jpg,Moltres,Rare,Base Set,Fire,Rare
+49,109,49,https://example.com/cards/49.jpg,Moltres,Holo Rare,Base Set,Water,Holo Rare
+50,110,50,https://example.com/cards/50.jpg,Moltres,Rare Holo EX,Base Set,Grass,Rare Holo EX
+51,111,51,https://example.com/cards/51.jpg,Dragonite,Common,Base Set,Lightning,Common
+52,112,52,https://example.com/cards/52.jpg,Dragonite,Uncommon,Base Set,Psychic,Uncommon
+53,113,53,https://example.com/cards/53.jpg,Dragonite,Rare,Base Set,Fighting,Rare
+54,114,54,https://example.com/cards/54.jpg,Dragonite,Holo Rare,Base Set,Darkness,Holo Rare
+55,115,55,https://example.com/cards/55.jpg,Dragonite,Rare Holo EX,Base Set,Metal,Rare Holo EX
+56,116,56,https://example.com/cards/56.jpg,Mewtwo,Common,Base Set,Colorless,Common
+57,117,57,https://example.com/cards/57.jpg,Mewtwo,Uncommon,Base Set,Fairy,Uncommon
+58,118,58,https://example.com/cards/58.jpg,Mewtwo,Rare,Base Set,Dragon,Rare
+59,119,59,https://example.com/cards/59.jpg,Mewtwo,Holo Rare,Base Set,Normal,Holo Rare
+60,120,60,https://example.com/cards/60.jpg,Mewtwo,Rare Holo EX,Base Set,Fire,Rare Holo EX
+61,121,61,https://example.com/cards/61.jpg,Mew,Common,Base Set,Water,Common
+62,122,62,https://example.com/cards/62.jpg,Mew,Uncommon,Base Set,Grass,Uncommon
+63,123,63,https://example.com/cards/63.jpg,Mew,Rare,Base Set,Lightning,Rare
+64,124,64,https://example.com/cards/64.jpg,Mew,Holo Rare,Base Set,Psychic,Holo Rare
+65,125,65,https://example.com/cards/65.jpg,Mew,Rare Holo EX,Base Set,Fighting,Rare Holo EX
+66,126,66,https://example.com/cards/66.jpg,Chikorita,Common,Base Set,Darkness,Common
+67,127,67,https://example.com/cards/67.jpg,Chikorita,Uncommon,Base Set,Metal,Uncommon
+68,128,68,https://example.com/cards/68.jpg,Chikorita,Rare,Base Set,Colorless,Rare
+69,129,69,https://example.com/cards/69.jpg,Chikorita,Holo Rare,Base Set,Fairy,Holo Rare
+70,130,70,https://example.com/cards/70.jpg,Chikorita,Rare Holo EX,Base Set,Dragon,Rare Holo EX
+71,131,71,https://example.com/cards/71.jpg,Bayleef,Common,Base Set,Normal,Common
+72,132,72,https://example.com/cards/72.jpg,Bayleef,Uncommon,Base Set,Fire,Uncommon
+73,133,73,https://example.com/cards/73.jpg,Bayleef,Rare,Base Set,Water,Rare
+74,134,74,https://example.com/cards/74.jpg,Bayleef,Holo Rare,Base Set,Grass,Holo Rare
+75,135,75,https://example.com/cards/75.jpg,Bayleef,Rare Holo EX,Base Set,Lightning,Rare Holo EX
+76,136,76,https://example.com/cards/76.jpg,Meganium,Common,Base Set,Psychic,Common
+77,137,77,https://example.com/cards/77.jpg,Meganium,Uncommon,Base Set,Fighting,Uncommon
+78,138,78,https://example.com/cards/78.jpg,Meganium,Rare,Base Set,Darkness,Rare
+79,139,79,https://example.com/cards/79.jpg,Meganium,Holo Rare,Base Set,Metal,Holo Rare
+80,140,80,https://example.com/cards/80.jpg,Meganium,Rare Holo EX,Base Set,Colorless,Rare Holo EX
+81,141,81,https://example.com/cards/81.jpg,Cyndaquil,Common,Base Set,Fairy,Common
+82,142,82,https://example.com/cards/82.jpg,Cyndaquil,Uncommon,Base Set,Dragon,Uncommon
+83,143,83,https://example.com/cards/83.jpg,Cyndaquil,Rare,Base Set,Normal,Rare
+84,144,84,https://example.com/cards/84.jpg,Cyndaquil,Holo Rare,Base Set,Fire,Holo Rare
+85,145,85,https://example.com/cards/85.jpg,Cyndaquil,Rare Holo EX,Base Set,Water,Rare Holo EX
+86,146,86,https://example.com/cards/86.jpg,Quilava,Common,Base Set,Grass,Common
+87,147,87,https://example.com/cards/87.jpg,Quilava,Uncommon,Base Set,Lightning,Uncommon
+88,148,88,https://example.com/cards/88.jpg,Quilava,Rare,Base Set,Psychic,Rare
+89,149,89,https://example.com/cards/89.jpg,Quilava,Holo Rare,Base Set,Fighting,Holo Rare
+90,150,90,https://example.com/cards/90.jpg,Quilava,Rare Holo EX,Base Set,Darkness,Rare Holo EX
+91,151,91,https://example.com/cards/91.jpg,Typhlosion,Common,Base Set,Metal,Common
+92,152,92,https://example.com/cards/92.jpg,Typhlosion,Uncommon,Base Set,Colorless,Uncommon
+93,153,93,https://example.com/cards/93.jpg,Typhlosion,Rare,Base Set,Fairy,Rare
+94,154,94,https://example.com/cards/94.jpg,Typhlosion,Holo Rare,Base Set,Dragon,Holo Rare
+95,155,95,https://example.com/cards/95.jpg,Typhlosion,Rare Holo EX,Base Set,Normal,Rare Holo EX
+96,156,96,https://example.com/cards/96.jpg,Totodile,Common,Base Set,Fire,Common
+97,157,97,https://example.com/cards/97.jpg,Totodile,Uncommon,Base Set,Water,Uncommon
+98,158,98,https://example.com/cards/98.jpg,Totodile,Rare,Base Set,Grass,Rare
+99,159,99,https://example.com/cards/99.jpg,Totodile,Holo Rare,Base Set,Lightning,Holo Rare
+100,160,100,https://example.com/cards/100.jpg,Totodile,Rare Holo EX,Base Set,Psychic,Rare Holo EX
+101,161,101,https://example.com/cards/101.jpg,Croconaw,Common,Jungle,Fighting,Common
+102,162,102,https://example.com/cards/102.jpg,Croconaw,Uncommon,Jungle,Darkness,Uncommon
+103,163,103,https://example.com/cards/103.jpg,Croconaw,Rare,Jungle,Metal,Rare
+104,164,104,https://example.com/cards/104.jpg,Croconaw,Holo Rare,Jungle,Colorless,Holo Rare
+105,165,105,https://example.com/cards/105.jpg,Croconaw,Rare Holo EX,Jungle,Fairy,Rare Holo EX
+106,166,106,https://example.com/cards/106.jpg,Feraligatr,Common,Jungle,Dragon,Common
+107,167,107,https://example.com/cards/107.jpg,Feraligatr,Uncommon,Jungle,Normal,Uncommon
+108,168,108,https://example.com/cards/108.jpg,Feraligatr,Rare,Jungle,Fire,Rare
+109,169,109,https://example.com/cards/109.jpg,Feraligatr,Holo Rare,Jungle,Water,Holo Rare
+110,170,110,https://example.com/cards/110.jpg,Feraligatr,Rare Holo EX,Jungle,Grass,Rare Holo EX
+111,171,111,https://example.com/cards/111.jpg,Sentret,Common,Jungle,Lightning,Common
+112,172,112,https://example.com/cards/112.jpg,Sentret,Uncommon,Jungle,Psychic,Uncommon
+113,173,113,https://example.com/cards/113.jpg,Sentret,Rare,Jungle,Fighting,Rare
+114,174,114,https://example.com/cards/114.jpg,Sentret,Holo Rare,Jungle,Darkness,Holo Rare
+115,175,115,https://example.com/cards/115.jpg,Sentret,Rare Holo EX,Jungle,Metal,Rare Holo EX
+116,176,116,https://example.com/cards/116.jpg,Furret,Common,Jungle,Colorless,Common
+117,177,117,https://example.com/cards/117.jpg,Furret,Uncommon,Jungle,Fairy,Uncommon
+118,178,118,https://example.com/cards/118.jpg,Furret,Rare,Jungle,Dragon,Rare
+119,179,119,https://example.com/cards/119.jpg,Furret,Holo Rare,Jungle,Normal,Holo Rare
+120,180,120,https://example.com/cards/120.jpg,Furret,Rare Holo EX,Jungle,Fire,Rare Holo EX
+121,181,121,https://example.com/cards/121.jpg,Hoothoot,Common,Jungle,Water,Common
+122,182,122,https://example.com/cards/122.jpg,Hoothoot,Uncommon,Jungle,Grass,Uncommon
+123,183,123,https://example.com/cards/123.jpg,Hoothoot,Rare,Jungle,Lightning,Rare
+124,184,124,https://example.com/cards/124.jpg,Hoothoot,Holo Rare,Jungle,Psychic,Holo Rare
+125,185,125,https://example.com/cards/125.jpg,Hoothoot,Rare Holo EX,Jungle,Fighting,Rare Holo EX
+126,186,126,https://example.com/cards/126.jpg,Noctowl,Common,Jungle,Darkness,Common
+127,187,127,https://example.com/cards/127.jpg,Noctowl,Uncommon,Jungle,Metal,Uncommon
+128,188,128,https://example.com/cards/128.jpg,Noctowl,Rare,Jungle,Colorless,Rare
+129,189,129,https://example.com/cards/129.jpg,Noctowl,Holo Rare,Jungle,Fairy,Holo Rare
+130,190,130,https://example.com/cards/130.jpg,Noctowl,Rare Holo EX,Jungle,Dragon,Rare Holo EX
+131,191,131,https://example.com/cards/131.jpg,Ledyba,Common,Jungle,Normal,Common
+132,192,132,https://example.com/cards/132.jpg,Ledyba,Uncommon,Jungle,Fire,Uncommon
+133,193,133,https://example.com/cards/133.jpg,Ledyba,Rare,Jungle,Water,Rare
+134,194,134,https://example.com/cards/134.jpg,Ledyba,Holo Rare,Jungle,Grass,Holo Rare
+135,195,135,https://example.com/cards/135.jpg,Ledyba,Rare Holo EX,Jungle,Lightning,Rare Holo EX
+136,196,136,https://example.com/cards/136.jpg,Ledian,Common,Jungle,Psychic,Common
+137,197,137,https://example.com/cards/137.jpg,Ledian,Uncommon,Jungle,Fighting,Uncommon
+138,198,138,https://example.com/cards/138.jpg,Ledian,Rare,Jungle,Darkness,Rare
+139,199,139,https://example.com/cards/139.jpg,Ledian,Holo Rare,Jungle,Metal,Holo Rare
+140,200,140,https://example.com/cards/140.jpg,Ledian,Rare Holo EX,Jungle,Colorless,Rare Holo EX
+141,201,141,https://example.com/cards/141.jpg,Spinarak,Common,Jungle,Fairy,Common
+142,202,142,https://example.com/cards/142.jpg,Spinarak,Uncommon,Jungle,Dragon,Uncommon
+143,203,143,https://example.com/cards/143.jpg,Spinarak,Rare,Jungle,Normal,Rare
+144,204,144,https://example.com/cards/144.jpg,Spinarak,Holo Rare,Jungle,Fire,Holo Rare
+145,205,145,https://example.com/cards/145.jpg,Spinarak,Rare Holo EX,Jungle,Water,Rare Holo EX
+146,206,146,https://example.com/cards/146.jpg,Girafarig,Common,Jungle,Grass,Common
+147,207,147,https://example.com/cards/147.jpg,Girafarig,Uncommon,Jungle,Lightning,Uncommon
+148,208,148,https://example.com/cards/148.jpg,Girafarig,Rare,Jungle,Psychic,Rare
+149,209,149,https://example.com/cards/149.jpg,Girafarig,Holo Rare,Jungle,Fighting,Holo Rare
+150,60,150,https://example.com/cards/150.jpg,Girafarig,Rare Holo EX,Jungle,Darkness,Rare Holo EX
+151,61,151,https://example.com/cards/151.jpg,Dunsparce,Common,Jungle,Metal,Common
+152,62,152,https://example.com/cards/152.jpg,Dunsparce,Uncommon,Jungle,Colorless,Uncommon
+153,63,153,https://example.com/cards/153.jpg,Dunsparce,Rare,Jungle,Fairy,Rare
+154,64,154,https://example.com/cards/154.jpg,Dunsparce,Holo Rare,Jungle,Dragon,Holo Rare
+155,65,155,https://example.com/cards/155.jpg,Dunsparce,Rare Holo EX,Jungle,Normal,Rare Holo EX
+156,66,156,https://example.com/cards/156.jpg,Girafarig,Common,Jungle,Fire,Common
+157,67,157,https://example.com/cards/157.jpg,Girafarig,Uncommon,Jungle,Water,Uncommon
+158,68,158,https://example.com/cards/158.jpg,Girafarig,Rare,Jungle,Grass,Rare
+159,69,159,https://example.com/cards/159.jpg,Girafarig,Holo Rare,Jungle,Lightning,Holo Rare
+160,70,160,https://example.com/cards/160.jpg,Girafarig,Rare Holo EX,Jungle,Psychic,Rare Holo EX
+161,71,161,https://example.com/cards/161.jpg,Dunsparce,Common,Jungle,Fighting,Common
+162,72,162,https://example.com/cards/162.jpg,Dunsparce,Uncommon,Jungle,Darkness,Uncommon
+163,73,163,https://example.com/cards/163.jpg,Dunsparce,Rare,Jungle,Metal,Rare
+164,74,164,https://example.com/cards/164.jpg,Dunsparce,Holo Rare,Jungle,Colorless,Holo Rare
+165,75,165,https://example.com/cards/165.jpg,Dunsparce,Rare Holo EX,Jungle,Fairy,Rare Holo EX
+166,76,166,https://example.com/cards/166.jpg,Chinchou,Common,Jungle,Dragon,Common
+167,77,167,https://example.com/cards/167.jpg,Chinchou,Uncommon,Jungle,Normal,Uncommon
+168,78,168,https://example.com/cards/168.jpg,Chinchou,Rare,Jungle,Fire,Rare
+169,79,169,https://example.com/cards/169.jpg,Chinchou,Holo Rare,Jungle,Water,Holo Rare
+170,80,170,https://example.com/cards/170.jpg,Chinchou,Rare Holo EX,Jungle,Grass,Rare Holo EX
+171,81,171,https://example.com/cards/171.jpg,Lanturn,Common,Jungle,Lightning,Common
+172,82,172,https://example.com/cards/172.jpg,Lanturn,Uncommon,Jungle,Psychic,Uncommon
+173,83,173,https://example.com/cards/173.jpg,Lanturn,Rare,Jungle,Fighting,Rare
+174,84,174,https://example.com/cards/174.jpg,Lanturn,Holo Rare,Jungle,Darkness,Holo Rare
+175,85,175,https://example.com/cards/175.jpg,Lanturn,Rare Holo EX,Jungle,Metal,Rare Holo EX
+176,86,176,https://example.com/cards/176.jpg,Mareep,Common,Jungle,Colorless,Common
+177,87,177,https://example.com/cards/177.jpg,Mareep,Uncommon,Jungle,Fairy,Uncommon
+178,88,178,https://example.com/cards/178.jpg,Mareep,Rare,Jungle,Dragon,Rare
+179,89,179,https://example.com/cards/179.jpg,Mareep,Holo Rare,Jungle,Normal,Holo Rare
+180,90,180,https://example.com/cards/180.jpg,Mareep,Rare Holo EX,Jungle,Fire,Rare Holo EX
+181,91,181,https://example.com/cards/181.jpg,Flaaffy,Common,Jungle,Water,Common
+182,92,182,https://example.com/cards/182.jpg,Flaaffy,Uncommon,Jungle,Grass,Uncommon
+183,93,183,https://example.com/cards/183.jpg,Flaaffy,Rare,Jungle,Lightning,Rare
+184,94,184,https://example.com/cards/184.jpg,Flaaffy,Holo Rare,Jungle,Psychic,Holo Rare
+185,95,185,https://example.com/cards/185.jpg,Flaaffy,Rare Holo EX,Jungle,Fighting,Rare Holo EX
+186,96,186,https://example.com/cards/186.jpg,Ampharos,Common,Jungle,Darkness,Common
+187,97,187,https://example.com/cards/187.jpg,Ampharos,Uncommon,Jungle,Metal,Uncommon
+188,98,188,https://example.com/cards/188.jpg,Ampharos,Rare,Jungle,Colorless,Rare
+189,99,189,https://example.com/cards/189.jpg,Ampharos,Holo Rare,Jungle,Fairy,Holo Rare
+190,100,190,https://example.com/cards/190.jpg,Ampharos,Rare Holo EX,Jungle,Dragon,Rare Holo EX
+191,101,191,https://example.com/cards/191.jpg,Wooper,Common,Jungle,Normal,Common
+192,102,192,https://example.com/cards/192.jpg,Wooper,Uncommon,Jungle,Fire,Uncommon
+193,103,193,https://example.com/cards/193.jpg,Wooper,Rare,Jungle,Water,Rare
+194,104,194,https://example.com/cards/194.jpg,Wooper,Holo Rare,Jungle,Grass,Holo Rare
+195,105,195,https://example.com/cards/195.jpg,Wooper,Rare Holo EX,Jungle,Lightning,Rare Holo EX
+196,106,196,https://example.com/cards/196.jpg,Quagsire,Common,Jungle,Psychic,Common
+197,107,197,https://example.com/cards/197.jpg,Quagsire,Uncommon,Jungle,Fighting,Uncommon
+198,108,198,https://example.com/cards/198.jpg,Quagsire,Rare,Jungle,Darkness,Rare
+199,109,199,https://example.com/cards/199.jpg,Quagsire,Holo Rare,Jungle,Metal,Holo Rare
+200,110,200,https://example.com/cards/200.jpg,Quagsire,Rare Holo EX,Jungle,Colorless,Rare Holo EX
+201,111,201,https://example.com/cards/201.jpg,Espeon,Common,Jungle,Fairy,Common
+202,112,202,https://example.com/cards/202.jpg,Espeon,Uncommon,Fossil,Dragon,Uncommon
+203,113,203,https://example.com/cards/203.jpg,Espeon,Rare,Fossil,Normal,Rare
+204,114,204,https://example.com/cards/204.jpg,Espeon,Holo Rare,Fossil,Fire,Holo Rare
+205,115,205,https://example.com/cards/205.jpg,Espeon,Rare Holo EX,Fossil,Water,Rare Holo EX
+206,116,206,https://example.com/cards/206.jpg,Umbreon,Common,Fossil,Grass,Common
+207,117,207,https://example.com/cards/207.jpg,Umbreon,Uncommon,Fossil,Lightning,Uncommon
+208,118,208,https://example.com/cards/208.jpg,Umbreon,Rare,Fossil,Psychic,Rare
+209,119,209,https://example.com/cards/209.jpg,Umbreon,Holo Rare,Fossil,Fighting,Holo Rare
+210,120,210,https://example.com/cards/210.jpg,Umbreon,Rare Holo EX,Fossil,Darkness,Rare Holo EX
+211,121,211,https://example.com/cards/211.jpg,Murkrow,Common,Fossil,Metal,Common
+212,122,212,https://example.com/cards/212.jpg,Murkrow,Uncommon,Fossil,Colorless,Uncommon
+213,123,213,https://example.com/cards/213.jpg,Murkrow,Rare,Fossil,Fairy,Rare
+214,124,214,https://example.com/cards/214.jpg,Murkrow,Holo Rare,Fossil,Dragon,Holo Rare
+215,125,215,https://example.com/cards/215.jpg,Murkrow,Rare Holo EX,Fossil,Normal,Rare Holo EX
+216,126,216,https://example.com/cards/216.jpg,Slowking,Common,Fossil,Fire,Common
+217,127,217,https://example.com/cards/217.jpg,Slowking,Uncommon,Fossil,Water,Uncommon
+218,128,218,https://example.com/cards/218.jpg,Slowking,Rare,Fossil,Grass,Rare
+219,129,219,https://example.com/cards/219.jpg,Slowking,Holo Rare,Fossil,Lightning,Holo Rare
+220,130,220,https://example.com/cards/220.jpg,Slowking,Rare Holo EX,Fossil,Psychic,Rare Holo EX
+221,131,221,https://example.com/cards/221.jpg,Misdreavus,Common,Fossil,Fighting,Common
+222,132,222,https://example.com/cards/222.jpg,Misdreavus,Uncommon,Fossil,Darkness,Uncommon
+223,133,223,https://example.com/cards/223.jpg,Misdreavus,Rare,Fossil,Metal,Rare
+224,134,224,https://example.com/cards/224.jpg,Misdreavus,Holo Rare,Fossil,Colorless,Holo Rare
+225,135,225,https://example.com/cards/225.jpg,Misdreavus,Rare Holo EX,Fossil,Fairy,Rare Holo EX
+226,136,226,https://example.com/cards/226.jpg,Unown,Common,Fossil,Dragon,Common
+227,137,227,https://example.com/cards/227.jpg,Unown,Uncommon,Fossil,Normal,Uncommon
+228,138,228,https://example.com/cards/228.jpg,Unown,Rare,Fossil,Fire,Rare
+229,139,229,https://example.com/cards/229.jpg,Unown,Holo Rare,Fossil,Water,Holo Rare
+230,140,230,https://example.com/cards/230.jpg,Unown,Rare Holo EX,Fossil,Grass,Rare Holo EX
+231,141,231,https://example.com/cards/231.jpg,Wobbuffet,Common,Fossil,Lightning,Common
+232,142,232,https://example.com/cards/232.jpg,Wobbuffet,Uncommon,Fossil,Psychic,Uncommon
+233,143,233,https://example.com/cards/233.jpg,Wobbuffet,Rare,Fossil,Fighting,Rare
+234,144,234,https://example.com/cards/234.jpg,Wobbuffet,Holo Rare,Fossil,Darkness,Holo Rare
+235,145,235,https://example.com/cards/235.jpg,Wobbuffet,Rare Holo EX,Fossil,Metal,Rare Holo EX
+236,146,236,https://example.com/cards/236.jpg,Girafarig,Common,Fossil,Colorless,Common
+237,147,237,https://example.com/cards/237.jpg,Girafarig,Uncommon,Fossil,Fairy,Uncommon
+238,148,238,https://example.com/cards/238.jpg,Girafarig,Rare,Fossil,Dragon,Rare
+239,149,239,https://example.com/cards/239.jpg,Girafarig,Holo Rare,Fossil,Normal,Holo Rare
+240,150,240,https://example.com/cards/240.jpg,Girafarig,Rare Holo EX,Fossil,Fire,Rare Holo EX
+241,151,241,https://example.com/cards/241.jpg,Pineco,Common,Fossil,Water,Common
+242,152,242,https://example.com/cards/242.jpg,Pineco,Uncommon,Fossil,Grass,Uncommon
+243,153,243,https://example.com/cards/243.jpg,Pineco,Rare,Fossil,Lightning,Rare
+244,154,244,https://example.com/cards/244.jpg,Pineco,Holo Rare,Fossil,Psychic,Holo Rare
+245,155,245,https://example.com/cards/245.jpg,Pineco,Rare Holo EX,Fossil,Fighting,Rare Holo EX
+246,156,246,https://example.com/cards/246.jpg,Forretress,Common,Fossil,Darkness,Common
+247,157,247,https://example.com/cards/247.jpg,Forretress,Uncommon,Fossil,Metal,Uncommon
+248,158,248,https://example.com/cards/248.jpg,Forretress,Rare,Fossil,Colorless,Rare
+249,159,249,https://example.com/cards/249.jpg,Forretress,Holo Rare,Fossil,Fairy,Holo Rare
+250,160,250,https://example.com/cards/250.jpg,Forretress,Rare Holo EX,Fossil,Dragon,Rare Holo EX
+251,161,251,https://example.com/cards/251.jpg,Dunsparce,Common,Fossil,Normal,Common
+252,162,252,https://example.com/cards/252.jpg,Dunsparce,Uncommon,Fossil,Fire,Uncommon
+253,163,253,https://example.com/cards/253.jpg,Dunsparce,Rare,Fossil,Water,Rare
+254,164,254,https://example.com/cards/254.jpg,Dunsparce,Holo Rare,Fossil,Grass,Holo Rare
+255,165,255,https://example.com/cards/255.jpg,Dunsparce,Rare Holo EX,Fossil,Lightning,Rare Holo EX
+256,166,256,https://example.com/cards/256.jpg,Girafarig,Common,Fossil,Psychic,Common
+257,167,257,https://example.com/cards/257.jpg,Girafarig,Uncommon,Fossil,Fighting,Uncommon
+258,168,258,https://example.com/cards/258.jpg,Girafarig,Rare,Fossil,Darkness,Rare
+259,169,259,https://example.com/cards/259.jpg,Girafarig,Holo Rare,Fossil,Metal,Holo Rare
+260,170,260,https://example.com/cards/260.jpg,Girafarig,Rare Holo EX,Fossil,Colorless,Rare Holo EX
+261,171,261,https://example.com/cards/261.jpg,Corsola,Common,Fossil,Fairy,Common
+262,172,262,https://example.com/cards/262.jpg,Corsola,Uncommon,Fossil,Dragon,Uncommon
+263,173,263,https://example.com/cards/263.jpg,Corsola,Rare,Fossil,Normal,Rare
+264,174,264,https://example.com/cards/264.jpg,Corsola,Holo Rare,Fossil,Fire,Holo Rare
+265,175,265,https://example.com/cards/265.jpg,Corsola,Rare Holo EX,Fossil,Water,Rare Holo EX
+266,176,266,https://example.com/cards/266.jpg,Remoraid,Common,Fossil,Grass,Common
+267,177,267,https://example.com/cards/267.jpg,Remoraid,Uncommon,Fossil,Lightning,Uncommon
+268,178,268,https://example.com/cards/268.jpg,Remoraid,Rare,Fossil,Psychic,Rare
+269,179,269,https://example.com/cards/269.jpg,Remoraid,Holo Rare,Fossil,Fighting,Holo Rare
+270,180,270,https://example.com/cards/270.jpg,Remoraid,Rare Holo EX,Fossil,Darkness,Rare Holo EX
+271,181,271,https://example.com/cards/271.jpg,Octillery,Common,Fossil,Metal,Common
+272,182,272,https://example.com/cards/272.jpg,Octillery,Uncommon,Fossil,Colorless,Uncommon
+273,183,273,https://example.com/cards/273.jpg,Octillery,Rare,Fossil,Fairy,Rare
+274,184,274,https://example.com/cards/274.jpg,Octillery,Holo Rare,Fossil,Dragon,Holo Rare
+275,185,275,https://example.com/cards/275.jpg,Octillery,Rare Holo EX,Fossil,Normal,Rare Holo EX
+276,186,276,https://example.com/cards/276.jpg,Mantine,Common,Fossil,Fire,Common
+277,187,277,https://example.com/cards/277.jpg,Mantine,Uncommon,Fossil,Water,Uncommon
+278,188,278,https://example.com/cards/278.jpg,Mantine,Rare,Fossil,Grass,Rare
+279,189,279,https://example.com/cards/279.jpg,Mantine,Holo Rare,Fossil,Lightning,Holo Rare
+280,190,280,https://example.com/cards/280.jpg,Mantine,Rare Holo EX,Fossil,Psychic,Rare Holo EX
+281,191,281,https://example.com/cards/281.jpg,Skarmory,Common,Fossil,Fighting,Common
+282,192,282,https://example.com/cards/282.jpg,Skarmory,Uncommon,Fossil,Darkness,Uncommon
+283,193,283,https://example.com/cards/283.jpg,Skarmory,Rare,Fossil,Metal,Rare
+284,194,284,https://example.com/cards/284.jpg,Skarmory,Holo Rare,Fossil,Colorless,Holo Rare
+285,195,285,https://example.com/cards/285.jpg,Skarmory,Rare Holo EX,Fossil,Fairy,Rare Holo EX
+286,196,286,https://example.com/cards/286.jpg,Houndour,Common,Fossil,Dragon,Common
+287,197,287,https://example.com/cards/287.jpg,Houndour,Uncommon,Fossil,Normal,Uncommon
+288,198,288,https://example.com/cards/288.jpg,Houndour,Rare,Fossil,Fire,Rare
+289,199,289,https://example.com/cards/289.jpg,Houndour,Holo Rare,Fossil,Water,Holo Rare
+290,200,290,https://example.com/cards/290.jpg,Houndour,Rare Holo EX,Fossil,Grass,Rare Holo EX
+291,201,291,https://example.com/cards/291.jpg,Houndoom,Common,Fossil,Lightning,Common
+292,202,292,https://example.com/cards/292.jpg,Houndoom,Uncommon,Fossil,Psychic,Uncommon
+293,203,293,https://example.com/cards/293.jpg,Houndoom,Rare,Fossil,Fighting,Rare
+294,204,294,https://example.com/cards/294.jpg,Houndoom,Holo Rare,Fossil,Darkness,Holo Rare
+295,205,295,https://example.com/cards/295.jpg,Houndoom,Rare Holo EX,Fossil,Metal,Rare Holo EX
+296,206,296,https://example.com/cards/296.jpg,Phanpy,Common,Fossil,Colorless,Common
+297,207,297,https://example.com/cards/297.jpg,Phanpy,Uncommon,Fossil,Fairy,Uncommon
+298,208,298,https://example.com/cards/298.jpg,Phanpy,Rare,Fossil,Dragon,Rare
+299,209,299,https://example.com/cards/299.jpg,Phanpy,Holo Rare,Fossil,Normal,Holo Rare
+300,60,300,https://example.com/cards/300.jpg,Phanpy,Rare Holo EX,Fossil,Fire,Rare Holo EX
+301,61,301,https://example.com/cards/301.jpg,Donphan,Common,Fossil,Water,Common
+302,62,302,https://example.com/cards/302.jpg,Donphan,Uncommon,Fossil,Grass,Uncommon
+303,63,303,https://example.com/cards/303.jpg,Donphan,Rare,Team Rocket,Lightning,Rare
+304,64,304,https://example.com/cards/304.jpg,Donphan,Holo Rare,Team Rocket,Psychic,Holo Rare
+305,65,305,https://example.com/cards/305.jpg,Donphan,Rare Holo EX,Team Rocket,Fighting,Rare Holo EX
+306,66,306,https://example.com/cards/306.jpg,Porygon2,Common,Team Rocket,Darkness,Common
+307,67,307,https://example.com/cards/307.jpg,Porygon2,Uncommon,Team Rocket,Metal,Uncommon
+308,68,308,https://example.com/cards/308.jpg,Porygon2,Rare,Team Rocket,Colorless,Rare
+309,69,309,https://example.com/cards/309.jpg,Porygon2,Holo Rare,Team Rocket,Fairy,Holo Rare
+310,70,310,https://example.com/cards/310.jpg,Porygon2,Rare Holo EX,Team Rocket,Dragon,Rare Holo EX
+311,71,311,https://example.com/cards/311.jpg,Steelix,Common,Team Rocket,Normal,Common
+312,72,312,https://example.com/cards/312.jpg,Steelix,Uncommon,Team Rocket,Fire,Uncommon
+313,73,313,https://example.com/cards/313.jpg,Steelix,Rare,Team Rocket,Water,Rare
+314,74,314,https://example.com/cards/314.jpg,Steelix,Holo Rare,Team Rocket,Grass,Holo Rare
+315,75,315,https://example.com/cards/315.jpg,Steelix,Rare Holo EX,Team Rocket,Lightning,Rare Holo EX
+316,76,316,https://example.com/cards/316.jpg,Scizor,Common,Team Rocket,Psychic,Common
+317,77,317,https://example.com/cards/317.jpg,Scizor,Uncommon,Team Rocket,Fighting,Uncommon
+318,78,318,https://example.com/cards/318.jpg,Scizor,Rare,Team Rocket,Darkness,Rare
+319,79,319,https://example.com/cards/319.jpg,Scizor,Holo Rare,Team Rocket,Metal,Holo Rare
+320,80,320,https://example.com/cards/320.jpg,Scizor,Rare Holo EX,Team Rocket,Colorless,Rare Holo EX
+321,81,321,https://example.com/cards/321.jpg,Shuckle,Common,Team Rocket,Fairy,Common
+322,82,322,https://example.com/cards/322.jpg,Shuckle,Uncommon,Team Rocket,Dragon,Uncommon
+323,83,323,https://example.com/cards/323.jpg,Shuckle,Rare,Team Rocket,Normal,Rare
+324,84,324,https://example.com/cards/324.jpg,Shuckle,Holo Rare,Team Rocket,Fire,Holo Rare
+325,85,325,https://example.com/cards/325.jpg,Shuckle,Rare Holo EX,Team Rocket,Water,Rare Holo EX
+326,86,326,https://example.com/cards/326.jpg,Heracross,Common,Team Rocket,Grass,Common
+327,87,327,https://example.com/cards/327.jpg,Heracross,Uncommon,Team Rocket,Lightning,Uncommon
+328,88,328,https://example.com/cards/328.jpg,Heracross,Rare,Team Rocket,Psychic,Rare
+329,89,329,https://example.com/cards/329.jpg,Heracross,Holo Rare,Team Rocket,Fighting,Holo Rare
+330,90,330,https://example.com/cards/330.jpg,Heracross,Rare Holo EX,Team Rocket,Darkness,Rare Holo EX
+331,91,331,https://example.com/cards/331.jpg,Sneasel,Common,Team Rocket,Metal,Common
+332,92,332,https://example.com/cards/332.jpg,Sneasel,Uncommon,Team Rocket,Colorless,Uncommon
+333,93,333,https://example.com/cards/333.jpg,Sneasel,Rare,Team Rocket,Fairy,Rare
+334,94,334,https://example.com/cards/334.jpg,Sneasel,Holo Rare,Team Rocket,Dragon,Holo Rare
+335,95,335,https://example.com/cards/335.jpg,Sneasel,Rare Holo EX,Team Rocket,Normal,Rare Holo EX
+336,96,336,https://example.com/cards/336.jpg,Teddiursa,Common,Team Rocket,Fire,Common
+337,97,337,https://example.com/cards/337.jpg,Teddiursa,Uncommon,Team Rocket,Water,Uncommon
+338,98,338,https://example.com/cards/338.jpg,Teddiursa,Rare,Team Rocket,Grass,Rare
+339,99,339,https://example.com/cards/339.jpg,Teddiursa,Holo Rare,Team Rocket,Lightning,Holo Rare
+340,100,340,https://example.com/cards/340.jpg,Teddiursa,Rare Holo EX,Team Rocket,Psychic,Rare Holo EX
+341,101,341,https://example.com/cards/341.jpg,Ursaring,Common,Team Rocket,Fighting,Common
+342,102,342,https://example.com/cards/342.jpg,Ursaring,Uncommon,Team Rocket,Darkness,Uncommon
+343,103,343,https://example.com/cards/343.jpg,Ursaring,Rare,Team Rocket,Metal,Rare
+344,104,344,https://example.com/cards/344.jpg,Ursaring,Holo Rare,Team Rocket,Colorless,Holo Rare
+345,105,345,https://example.com/cards/345.jpg,Ursaring,Rare Holo EX,Team Rocket,Fairy,Rare Holo EX
+346,106,346,https://example.com/cards/346.jpg,Slugma,Common,Team Rocket,Dragon,Common
+347,107,347,https://example.com/cards/347.jpg,Slugma,Uncommon,Team Rocket,Normal,Uncommon
+348,108,348,https://example.com/cards/348.jpg,Slugma,Rare,Team Rocket,Fire,Rare
+349,109,349,https://example.com/cards/349.jpg,Slugma,Holo Rare,Team Rocket,Water,Holo Rare
+350,110,350,https://example.com/cards/350.jpg,Slugma,Rare Holo EX,Team Rocket,Grass,Rare Holo EX
+351,111,351,https://example.com/cards/351.jpg,Magcargo,Common,Team Rocket,Lightning,Common
+352,112,352,https://example.com/cards/352.jpg,Magcargo,Uncommon,Team Rocket,Psychic,Uncommon
+353,113,353,https://example.com/cards/353.jpg,Magcargo,Rare,Team Rocket,Fighting,Rare
+354,114,354,https://example.com/cards/354.jpg,Magcargo,Holo Rare,Team Rocket,Darkness,Holo Rare
+355,115,355,https://example.com/cards/355.jpg,Magcargo,Rare Holo EX,Team Rocket,Metal,Rare Holo EX
+356,116,356,https://example.com/cards/356.jpg,Swinub,Common,Team Rocket,Colorless,Common
+357,117,357,https://example.com/cards/357.jpg,Swinub,Uncommon,Team Rocket,Fairy,Uncommon
+358,118,358,https://example.com/cards/358.jpg,Swinub,Rare,Team Rocket,Dragon,Rare
+359,119,359,https://example.com/cards/359.jpg,Swinub,Holo Rare,Team Rocket,Normal,Holo Rare
+360,120,360,https://example.com/cards/360.jpg,Swinub,Rare Holo EX,Team Rocket,Fire,Rare Holo EX
+361,121,361,https://example.com/cards/361.jpg,Piloswine,Common,Team Rocket,Water,Common
+362,122,362,https://example.com/cards/362.jpg,Piloswine,Uncommon,Team Rocket,Grass,Uncommon
+363,123,363,https://example.com/cards/363.jpg,Piloswine,Rare,Team Rocket,Lightning,Rare
+364,124,364,https://example.com/cards/364.jpg,Piloswine,Holo Rare,Team Rocket,Psychic,Holo Rare
+365,125,365,https://example.com/cards/365.jpg,Piloswine,Rare Holo EX,Team Rocket,Fighting,Rare Holo EX
+366,126,366,https://example.com/cards/366.jpg,Corsola,Common,Team Rocket,Darkness,Common
+367,127,367,https://example.com/cards/367.jpg,Corsola,Uncommon,Team Rocket,Metal,Uncommon
+368,128,368,https://example.com/cards/368.jpg,Corsola,Rare,Team Rocket,Colorless,Rare
+369,129,369,https://example.com/cards/369.jpg,Corsola,Holo Rare,Team Rocket,Fairy,Holo Rare
+370,130,370,https://example.com/cards/370.jpg,Corsola,Rare Holo EX,Team Rocket,Dragon,Rare Holo EX
+371,131,371,https://example.com/cards/371.jpg,Remoraid,Common,Team Rocket,Normal,Common
+372,132,372,https://example.com/cards/372.jpg,Remoraid,Uncommon,Team Rocket,Fire,Uncommon
+373,133,373,https://example.com/cards/373.jpg,Remoraid,Rare,Team Rocket,Water,Rare
+374,134,374,https://example.com/cards/374.jpg,Remoraid,Holo Rare,Team Rocket,Grass,Holo Rare
+375,135,375,https://example.com/cards/375.jpg,Remoraid,Rare Holo EX,Team Rocket,Lightning,Rare Holo EX
+376,136,376,https://example.com/cards/376.jpg,Octillery,Common,Team Rocket,Psychic,Common
+377,137,377,https://example.com/cards/377.jpg,Octillery,Uncommon,Team Rocket,Fighting,Uncommon
+378,138,378,https://example.com/cards/378.jpg,Octillery,Rare,Team Rocket,Darkness,Rare
+379,139,379,https://example.com/cards/379.jpg,Octillery,Holo Rare,Team Rocket,Metal,Holo Rare
+380,140,380,https://example.com/cards/380.jpg,Octillery,Rare Holo EX,Team Rocket,Colorless,Rare Holo EX
+381,141,381,https://example.com/cards/381.jpg,Mantine,Common,Team Rocket,Fairy,Common
+382,142,382,https://example.com/cards/382.jpg,Mantine,Uncommon,Team Rocket,Dragon,Uncommon
+383,143,383,https://example.com/cards/383.jpg,Mantine,Rare,Team Rocket,Normal,Rare
+384,144,384,https://example.com/cards/384.jpg,Mantine,Holo Rare,Team Rocket,Fire,Holo Rare
+385,145,385,https://example.com/cards/385.jpg,Mantine,Rare Holo EX,Team Rocket,Water,Rare Holo EX
+386,146,386,https://example.com/cards/386.jpg,Treecko,Common,Team Rocket,Grass,Common
+387,147,387,https://example.com/cards/387.jpg,Treecko,Uncommon,Team Rocket,Lightning,Uncommon
+388,148,388,https://example.com/cards/388.jpg,Treecko,Rare,Team Rocket,Psychic,Rare
+389,149,389,https://example.com/cards/389.jpg,Treecko,Holo Rare,Team Rocket,Fighting,Holo Rare
+390,150,390,https://example.com/cards/390.jpg,Treecko,Rare Holo EX,Team Rocket,Darkness,Rare Holo EX
+391,151,391,https://example.com/cards/391.jpg,Grovyle,Common,Team Rocket,Metal,Common
+392,152,392,https://example.com/cards/392.jpg,Grovyle,Uncommon,Team Rocket,Colorless,Uncommon
+393,153,393,https://example.com/cards/393.jpg,Grovyle,Rare,Team Rocket,Fairy,Rare
+394,154,394,https://example.com/cards/394.jpg,Grovyle,Holo Rare,Team Rocket,Dragon,Holo Rare
+395,155,395,https://example.com/cards/395.jpg,Grovyle,Rare Holo EX,Team Rocket,Normal,Rare Holo EX
+396,156,396,https://example.com/cards/396.jpg,Sceptile,Common,Team Rocket,Fire,Common
+397,157,397,https://example.com/cards/397.jpg,Sceptile,Uncommon,Team Rocket,Water,Uncommon
+398,158,398,https://example.com/cards/398.jpg,Sceptile,Rare,Team Rocket,Grass,Rare
+399,159,399,https://example.com/cards/399.jpg,Sceptile,Holo Rare,Team Rocket,Lightning,Holo Rare
+400,160,400,https://example.com/cards/400.jpg,Sceptile,Rare Holo EX,Team Rocket,Psychic,Rare Holo EX
+401,161,401,https://example.com/cards/401.jpg,Torchic,Common,Team Rocket,Fighting,Common
+402,162,402,https://example.com/cards/402.jpg,Torchic,Uncommon,Team Rocket,Darkness,Uncommon
+403,163,403,https://example.com/cards/403.jpg,Torchic,Rare,Team Rocket,Metal,Rare
+404,164,404,https://example.com/cards/404.jpg,Torchic,Holo Rare,Gym Heroes,Colorless,Holo Rare
+405,165,405,https://example.com/cards/405.jpg,Torchic,Rare Holo EX,Gym Heroes,Fairy,Rare Holo EX
+406,166,406,https://example.com/cards/406.jpg,Combusken,Common,Gym Heroes,Dragon,Common
+407,167,407,https://example.com/cards/407.jpg,Combusken,Uncommon,Gym Heroes,Normal,Uncommon
+408,168,408,https://example.com/cards/408.jpg,Combusken,Rare,Gym Heroes,Fire,Rare
+409,169,409,https://example.com/cards/409.jpg,Combusken,Holo Rare,Gym Heroes,Water,Holo Rare
+410,170,410,https://example.com/cards/410.jpg,Combusken,Rare Holo EX,Gym Heroes,Grass,Rare Holo EX
+411,171,411,https://example.com/cards/411.jpg,Blaziken,Common,Gym Heroes,Lightning,Common
+412,172,412,https://example.com/cards/412.jpg,Blaziken,Uncommon,Gym Heroes,Psychic,Uncommon
+413,173,413,https://example.com/cards/413.jpg,Blaziken,Rare,Gym Heroes,Fighting,Rare
+414,174,414,https://example.com/cards/414.jpg,Blaziken,Holo Rare,Gym Heroes,Darkness,Holo Rare
+415,175,415,https://example.com/cards/415.jpg,Blaziken,Rare Holo EX,Gym Heroes,Metal,Rare Holo EX
+416,176,416,https://example.com/cards/416.jpg,Mudkip,Common,Gym Heroes,Colorless,Common
+417,177,417,https://example.com/cards/417.jpg,Mudkip,Uncommon,Gym Heroes,Fairy,Uncommon
+418,178,418,https://example.com/cards/418.jpg,Mudkip,Rare,Gym Heroes,Dragon,Rare
+419,179,419,https://example.com/cards/419.jpg,Mudkip,Holo Rare,Gym Heroes,Normal,Holo Rare
+420,180,420,https://example.com/cards/420.jpg,Mudkip,Rare Holo EX,Gym Heroes,Fire,Rare Holo EX
+421,181,421,https://example.com/cards/421.jpg,Marshtomp,Common,Gym Heroes,Water,Common
+422,182,422,https://example.com/cards/422.jpg,Marshtomp,Uncommon,Gym Heroes,Grass,Uncommon
+423,183,423,https://example.com/cards/423.jpg,Marshtomp,Rare,Gym Heroes,Lightning,Rare
+424,184,424,https://example.com/cards/424.jpg,Marshtomp,Holo Rare,Gym Heroes,Psychic,Holo Rare
+425,185,425,https://example.com/cards/425.jpg,Marshtomp,Rare Holo EX,Gym Heroes,Fighting,Rare Holo EX
+426,186,426,https://example.com/cards/426.jpg,Swampert,Common,Gym Heroes,Darkness,Common
+427,187,427,https://example.com/cards/427.jpg,Swampert,Uncommon,Gym Heroes,Metal,Uncommon
+428,188,428,https://example.com/cards/428.jpg,Swampert,Rare,Gym Heroes,Colorless,Rare
+429,189,429,https://example.com/cards/429.jpg,Swampert,Holo Rare,Gym Heroes,Fairy,Holo Rare
+430,190,430,https://example.com/cards/430.jpg,Swampert,Rare Holo EX,Gym Heroes,Dragon,Rare Holo EX
+431,191,431,https://example.com/cards/431.jpg,Poochyena,Common,Gym Heroes,Normal,Common
+432,192,432,https://example.com/cards/432.jpg,Poochyena,Uncommon,Gym Heroes,Fire,Uncommon
+433,193,433,https://example.com/cards/433.jpg,Poochyena,Rare,Gym Heroes,Water,Rare
+434,194,434,https://example.com/cards/434.jpg,Poochyena,Holo Rare,Gym Heroes,Grass,Holo Rare
+435,195,435,https://example.com/cards/435.jpg,Poochyena,Rare Holo EX,Gym Heroes,Lightning,Rare Holo EX
+436,196,436,https://example.com/cards/436.jpg,Mightyena,Common,Gym Heroes,Psychic,Common
+437,197,437,https://example.com/cards/437.jpg,Mightyena,Uncommon,Gym Heroes,Fighting,Uncommon
+438,198,438,https://example.com/cards/438.jpg,Mightyena,Rare,Gym Heroes,Darkness,Rare
+439,199,439,https://example.com/cards/439.jpg,Mightyena,Holo Rare,Gym Heroes,Metal,Holo Rare
+440,200,440,https://example.com/cards/440.jpg,Mightyena,Rare Holo EX,Gym Heroes,Colorless,Rare Holo EX
+441,201,441,https://example.com/cards/441.jpg,Zigzagoon,Common,Gym Heroes,Fairy,Common
+442,202,442,https://example.com/cards/442.jpg,Zigzagoon,Uncommon,Gym Heroes,Dragon,Uncommon
+443,203,443,https://example.com/cards/443.jpg,Zigzagoon,Rare,Gym Heroes,Normal,Rare
+444,204,444,https://example.com/cards/444.jpg,Zigzagoon,Holo Rare,Gym Heroes,Fire,Holo Rare
+445,205,445,https://example.com/cards/445.jpg,Zigzagoon,Rare Holo EX,Gym Heroes,Water,Rare Holo EX
+446,206,446,https://example.com/cards/446.jpg,Linoone,Common,Gym Heroes,Grass,Common
+447,207,447,https://example.com/cards/447.jpg,Linoone,Uncommon,Gym Heroes,Lightning,Uncommon
+448,208,448,https://example.com/cards/448.jpg,Linoone,Rare,Gym Heroes,Psychic,Rare
+449,209,449,https://example.com/cards/449.jpg,Linoone,Holo Rare,Gym Heroes,Fighting,Holo Rare
+450,60,450,https://example.com/cards/450.jpg,Linoone,Rare Holo EX,Gym Heroes,Darkness,Rare Holo EX
+451,61,451,https://example.com/cards/451.jpg,Taillow,Common,Gym Heroes,Metal,Common
+452,62,452,https://example.com/cards/452.jpg,Taillow,Uncommon,Gym Heroes,Colorless,Uncommon
+453,63,453,https://example.com/cards/453.jpg,Taillow,Rare,Gym Heroes,Fairy,Rare
+454,64,454,https://example.com/cards/454.jpg,Taillow,Holo Rare,Gym Heroes,Dragon,Holo Rare
+455,65,455,https://example.com/cards/455.jpg,Taillow,Rare Holo EX,Gym Heroes,Normal,Rare Holo EX
+456,66,456,https://example.com/cards/456.jpg,Swellow,Common,Gym Heroes,Fire,Common
+457,67,457,https://example.com/cards/457.jpg,Swellow,Uncommon,Gym Heroes,Water,Uncommon
+458,68,458,https://example.com/cards/458.jpg,Swellow,Rare,Gym Heroes,Grass,Rare
+459,69,459,https://example.com/cards/459.jpg,Swellow,Holo Rare,Gym Heroes,Lightning,Holo Rare
+460,70,460,https://example.com/cards/460.jpg,Swellow,Rare Holo EX,Gym Heroes,Psychic,Rare Holo EX
+461,71,461,https://example.com/cards/461.jpg,Wingull,Common,Gym Heroes,Fighting,Common
+462,72,462,https://example.com/cards/462.jpg,Wingull,Uncommon,Gym Heroes,Darkness,Uncommon
+463,73,463,https://example.com/cards/463.jpg,Wingull,Rare,Gym Heroes,Metal,Rare
+464,74,464,https://example.com/cards/464.jpg,Wingull,Holo Rare,Gym Heroes,Colorless,Holo Rare
+465,75,465,https://example.com/cards/465.jpg,Wingull,Rare Holo EX,Gym Heroes,Fairy,Rare Holo EX
+466,76,466,https://example.com/cards/466.jpg,Pelipper,Common,Gym Heroes,Dragon,Common
+467,77,467,https://example.com/cards/467.jpg,Pelipper,Uncommon,Gym Heroes,Normal,Uncommon
+468,78,468,https://example.com/cards/468.jpg,Pelipper,Rare,Gym Heroes,Fire,Rare
+469,79,469,https://example.com/cards/469.jpg,Pelipper,Holo Rare,Gym Heroes,Water,Holo Rare
+470,80,470,https://example.com/cards/470.jpg,Pelipper,Rare Holo EX,Gym Heroes,Grass,Rare Holo EX
+471,81,471,https://example.com/cards/471.jpg,Ralts,Common,Gym Heroes,Lightning,Common
+472,82,472,https://example.com/cards/472.jpg,Ralts,Uncommon,Gym Heroes,Psychic,Uncommon
+473,83,473,https://example.com/cards/473.jpg,Ralts,Rare,Gym Heroes,Fighting,Rare
+474,84,474,https://example.com/cards/474.jpg,Ralts,Holo Rare,Gym Heroes,Darkness,Holo Rare
+475,85,475,https://example.com/cards/475.jpg,Ralts,Rare Holo EX,Gym Heroes,Metal,Rare Holo EX
+476,86,476,https://example.com/cards/476.jpg,Kirlia,Common,Gym Heroes,Colorless,Common
+477,87,477,https://example.com/cards/477.jpg,Kirlia,Uncommon,Gym Heroes,Fairy,Uncommon
+478,88,478,https://example.com/cards/478.jpg,Kirlia,Rare,Gym Heroes,Dragon,Rare
+479,89,479,https://example.com/cards/479.jpg,Kirlia,Holo Rare,Gym Heroes,Normal,Holo Rare
+480,90,480,https://example.com/cards/480.jpg,Kirlia,Rare Holo EX,Gym Heroes,Fire,Rare Holo EX
+481,91,481,https://example.com/cards/481.jpg,Gardevoir,Common,Gym Heroes,Water,Common
+482,92,482,https://example.com/cards/482.jpg,Gardevoir,Uncommon,Gym Heroes,Grass,Uncommon
+483,93,483,https://example.com/cards/483.jpg,Gardevoir,Rare,Gym Heroes,Lightning,Rare
+484,94,484,https://example.com/cards/484.jpg,Gardevoir,Holo Rare,Gym Heroes,Psychic,Holo Rare
+485,95,485,https://example.com/cards/485.jpg,Gardevoir,Rare Holo EX,Gym Heroes,Fighting,Rare Holo EX
+486,96,486,https://example.com/cards/486.jpg,Budew,Common,Gym Heroes,Darkness,Common
+487,97,487,https://example.com/cards/487.jpg,Budew,Uncommon,Gym Heroes,Metal,Uncommon
+488,98,488,https://example.com/cards/488.jpg,Budew,Rare,Gym Heroes,Colorless,Rare
+489,99,489,https://example.com/cards/489.jpg,Budew,Holo Rare,Gym Heroes,Fairy,Holo Rare
+490,100,490,https://example.com/cards/490.jpg,Budew,Rare Holo EX,Gym Heroes,Dragon,Rare Holo EX
+491,101,491,https://example.com/cards/491.jpg,Roserade,Common,Gym Heroes,Normal,Common
+492,102,492,https://example.com/cards/492.jpg,Roserade,Uncommon,Gym Heroes,Fire,Uncommon
+493,103,493,https://example.com/cards/493.jpg,Roserade,Rare,Gym Heroes,Water,Rare
+494,104,494,https://example.com/cards/494.jpg,Roserade,Holo Rare,Gym Heroes,Grass,Holo Rare
+495,105,495,https://example.com/cards/495.jpg,Roserade,Rare Holo EX,Gym Heroes,Lightning,Rare Holo EX
+496,106,496,https://example.com/cards/496.jpg,Skitty,Common,Gym Heroes,Psychic,Common
+497,107,497,https://example.com/cards/497.jpg,Skitty,Uncommon,Gym Heroes,Fighting,Uncommon
+498,108,498,https://example.com/cards/498.jpg,Skitty,Rare,Gym Heroes,Darkness,Rare
+499,109,499,https://example.com/cards/499.jpg,Skitty,Holo Rare,Gym Heroes,Metal,Holo Rare
+500,110,500,https://example.com/cards/500.jpg,Skitty,Rare Holo EX,Gym Heroes,Colorless,Rare Holo EX
+501,111,501,https://example.com/cards/501.jpg,Delcatty,Common,Gym Heroes,Fairy,Common
+502,112,502,https://example.com/cards/502.jpg,Delcatty,Uncommon,Gym Heroes,Dragon,Uncommon
+503,113,503,https://example.com/cards/503.jpg,Delcatty,Rare,Gym Heroes,Normal,Rare
+504,114,504,https://example.com/cards/504.jpg,Delcatty,Holo Rare,Gym Heroes,Fire,Holo Rare
+505,115,505,https://example.com/cards/505.jpg,Delcatty,Rare Holo EX,Gym Challenge,Water,Rare Holo EX
