@@ -102,9 +102,9 @@ export DISCORD_BOT_TOKEN="your-token"
 python3 drop_bot.py
 ```
 
-`p!drop` uses the first calculator set by default. Choose a set explicitly with
-`p!drop Perfect Order`; use `p!sets` to list all available sets. You can also
-set the default with `DROP_SET`.
+`p!drop` chooses a set at random by default. All three cards in that drop come
+from the selected set, so its pull rates remain set-specific. Choose a set
+explicitly with `p!drop Perfect Order`; use `p!sets` to list available sets.
 Set `INVENTORY_DB_PATH` to a persistent disk location on your bot host so
 inventories survive restarts and redeploys.
 

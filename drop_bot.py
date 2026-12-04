@@ -3,6 +3,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import time
 from typing import Any
 
@@ -48,6 +49,18 @@ def create_inventory_embed(
     )
     embed.set_footer(text=f"{total} card(s) · 20 cards per page")
     return embed
+
+
+def select_drop_set(
+    sets: list[dict[str, Any]], requested_name: str | None = None
+) -> dict[str, Any]:
+    if requested_name:
+        for card_set in sets:
+            if card_set["name"].casefold() == requested_name.casefold():
+                return card_set
+        raise ValueError(f"Unknown set {requested_name!r}")
+
+    return random.SystemRandom().choice(sets)
 
 
 class ClaimCardButton(discord.ui.Button):
@@ -141,6 +154,12 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
                 raise ValueError(f"Card {card.get('name')!r} has an invalid pull rate")
             if not card.get("name"):
                 raise ValueError("Every drop card needs a name")
+            source_set_name = card_set["name"]
+            if card.get("set_name", source_set_name) != source_set_name:
+                raise ValueError(
+                    f"Card {card['name']!r} is listed under the wrong set"
+                )
+            card["set_name"] = source_set_name
         if sum(card.get("pull_rate") is None for card in cards) < 3:
             raise ValueError(
                 f"Set {card_set.get('name')!r} needs at least three filler cards"
@@ -155,10 +174,6 @@ def create_bot(
     intents = discord.Intents.default()
     intents.message_content = True
     bot = commands.Bot(command_prefix="p!", intents=intents)
-    sets_by_name = {card_set["name"].casefold(): card_set for card_set in sets}
-    default_set_name = os.environ.get("DROP_SET", sets[0]["name"])
-    if default_set_name.casefold() not in sets_by_name:
-        raise ValueError(f"DROP_SET does not match an available set: {default_set_name!r}")
 
     restored_drop_ids: set[str] = set()
 
@@ -205,16 +220,14 @@ def create_bot(
     @bot.command(name="drop", aliases=["d"])
     @commands.cooldown(1, 20 * 60, commands.BucketType.user)
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
-        selected_name = set_name or default_set_name
-        card_set = sets_by_name.get(selected_name.casefold())
-        if card_set is None:
-            await ctx.send(
-                f"Unknown set {selected_name!r}. Use `p!sets` to see available sets."
-            )
+        try:
+            card_set = select_drop_set(sets, set_name)
+        except ValueError:
+            await ctx.send("Unknown set. Use `p!sets` to see available sets.")
             return
 
         cards = draw_drop(card_set["cards"])
-        cards = [{**card, "set_name": card_set["name"]} for card in cards]
+        cards = [{**card, "set_name": card["set_name"]} for card in cards]
         try:
             image = await asyncio.to_thread(create_drop_image, cards)
         except (requests.RequestException, OSError, ValueError) as error:

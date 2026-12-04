@@ -4,7 +4,9 @@ from pathlib import Path
 
 from discord.ext import commands
 
-from drop_bot import create_bot, create_inventory_embed
+from unittest.mock import patch
+
+from drop_bot import create_bot, create_inventory_embed, select_drop_set
 from inventory_store import InventoryStore
 
 
@@ -45,6 +47,18 @@ class DropCommandTests(unittest.TestCase):
         self.assertIn("Print #41", embed.description)
         self.assertIn("ABC123", embed.description)
         self.assertFalse(embed.image.url)
+
+    def test_drop_set_is_random_unless_a_set_is_requested(self):
+        sets = [{"name": "Perfect Order"}, {"name": "Phantasmal Flames"}]
+        with patch("drop_bot.random.SystemRandom") as system_random:
+            system_random.return_value.choice.return_value = sets[1]
+            self.assertIs(select_drop_set(sets), sets[1])
+
+        self.assertIs(select_drop_set(sets, "perfect order"), sets[0])
+
+    def test_unknown_requested_set_is_rejected(self):
+        with self.assertRaises(ValueError):
+            select_drop_set([{"name": "Perfect Order"}], "Unknown Set")
 
 
 if __name__ == "__main__":

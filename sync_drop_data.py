@@ -309,6 +309,7 @@ def build_drop_data(
                 {
                     "id": api_card["id"],
                     "name": api_card["name"],
+                    "set_name": source_set["name"],
                     "number": api_card.get("number"),
                     "rarity": api_card.get("rarity"),
                     "image_url": image_url,
