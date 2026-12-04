@@ -1,6 +1,50 @@
 import random
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+
+RARITY_WEIGHTS = {
+    "common": 60,
+    "uncommon": 22,
+    "rare": 10,
+    "special": 5,
+    "full_art_special": 2,
+    "rainbow": 0.6,
+    "full_art_rare": 0.3,
+    "gold": 0.1,
+}
+
+
+def drop_rarity(card: Mapping[str, Any]) -> str:
+    rarity = str(card.get("rarity") or "").casefold().replace("_", " ")
+    name = str(card.get("name") or "").casefold()
+
+    if "gold" in rarity or "hyper rare" in rarity:
+        return "gold"
+    if "illustration rare" in rarity or "rare secret" in rarity:
+        return "full_art_rare"
+    if "rainbow" in rarity:
+        return "rainbow"
+    if "full art" in rarity:
+        if re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity + " " + name):
+            return "full_art_special"
+        return "full_art_rare"
+    if rarity in {"ultra rare", "rare ultra", "shiny ultra rare", "rare shiny gx"}:
+        if re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity + " " + name):
+            return "full_art_special"
+        return "full_art_rare"
+    if (
+        rarity == "double rare"
+        or re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity)
+        or re.search(r"(?:-|\s)(?:ex|gx|lv\.?x|vmax|vstar|v)\b", name)
+    ):
+        return "special"
+    if rarity == "common":
+        return "common"
+    if rarity == "uncommon":
+        return "uncommon"
+    return "rare"
 
 
 def choose_rated_card(
@@ -64,25 +108,36 @@ def draw_mixed_drop(
         raise ValueError("A mixed drop needs non-empty sets")
 
     generator = rng or random.SystemRandom()
-    selected_set = generator.choice(sets)
-    hit = choose_rated_card(selected_set["cards"], generator.random())
-    drop = [hit] if hit is not None else []
+    pools: dict[str, list[tuple[int, Mapping[str, Any]]]] = {
+        rarity: [] for rarity in RARITY_WEIGHTS
+    }
+    for set_index, card_set in enumerate(sets):
+        for card in card_set["cards"]:
+            pools[drop_rarity(card)].append((set_index, card))
 
-    filler_sets = [
-        [card for card in card_set["cards"] if card.get("pull_rate") is None]
-        for card_set in sets
-    ]
-    filler_sets = [cards for cards in filler_sets if cards]
-    if not filler_sets:
-        filler_sets = [card_set["cards"] for card_set in sets]
-
+    drop: list[Mapping[str, Any]] = []
+    selected: list[tuple[int, Mapping[str, Any]]] = []
+    used_sets: set[int] = set()
     while len(drop) < 3:
-        available_sets = [
-            available
-            for cards in filler_sets
-            if (available := [card for card in cards if card not in drop])
-        ]
-        card = generator.choice(generator.choice(available_sets or filler_sets))
+        available = {
+            rarity: [(index, card) for index, card in cards if (index, card) not in selected]
+            for rarity, cards in pools.items()
+        }
+        unused_sets = {
+            rarity: [(index, card) for index, card in cards if index not in used_sets]
+            for rarity, cards in available.items()
+        }
+        if any(unused_sets.values()):
+            available = unused_sets
+        elif not any(available.values()):
+            available = pools
+        rarities = [rarity for rarity, cards in available.items() if cards]
+        rarity = generator.choices(
+            rarities, weights=[RARITY_WEIGHTS[name] for name in rarities], k=1
+        )[0]
+        set_index, card = generator.choice(available[rarity])
+        used_sets.add(set_index)
+        selected.append((set_index, card))
         drop.append(card)
 
     generator.shuffle(drop)

@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop
+from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
 
 
 class DropLogicTests(unittest.TestCase):
@@ -59,29 +59,83 @@ class DropLogicTests(unittest.TestCase):
 
         self.assertEqual(drop, [card, card, card])
 
-    def test_mixed_drop_can_include_cards_from_multiple_sets(self):
+    def test_mixed_drop_uses_different_sets_when_available(self):
         sets = [
-            {"cards": [{"id": f"a-{i}", "pull_rate": None} for i in range(3)]},
-            {"cards": [{"id": f"b-{i}", "pull_rate": None} for i in range(3)]},
+            {"cards": [{"id": f"{set_id}-{i}", "rarity": "Common"} for i in range(3)]}
+            for set_id in "abc"
         ]
 
-        drop = draw_mixed_drop(sets, random.Random(1))
+        for seed in range(100):
+            drop = draw_mixed_drop(sets, random.Random(seed))
+            self.assertEqual(len(drop), 3)
+            self.assertEqual({card["id"][0] for card in drop}, {"a", "b", "c"})
 
-        self.assertEqual(len(drop), 3)
-        self.assertEqual(len({card["id"] for card in drop}), 3)
+    def test_mixed_drop_uses_rarity_not_published_pull_rates(self):
+        labels = [
+            "Common", "Uncommon", "Rare", "Double Rare", "Ultra Rare",
+            "Rare Rainbow", "Illustration Rare", "Hyper Rare",
+        ]
+        sets = [
+            {"cards": [
+                {
+                    "id": f"{index}-{label}",
+                    "name": "Charizard-GX" if label == "Ultra Rare" else "Card",
+                    "rarity": label,
+                    "pull_rate": 1,
+                }
+                for label in labels
+            ]}
+            for index in range(3)
+        ]
+        rng = random.Random(12345)
+        counts = {label: 0 for label in labels}
+        for _ in range(10000):
+            for card in draw_mixed_drop(sets, rng):
+                counts[card["rarity"]] += 1
+
+        self.assertEqual(sum(counts.values()), 30000)
+        for more_common, less_common in zip(labels, labels[1:]):
+            self.assertGreater(counts[more_common], counts[less_common])
+        for label, probability in zip(labels, (0.60, 0.22, 0.10, 0.05, 0.02, 0.006, 0.003, 0.001)):
+            expected = 30000 * probability
+            self.assertLessEqual(abs(counts[label] - expected), max(15, expected * 0.1))
+
+    def test_rarity_labels_and_names_are_classified(self):
+        examples = [
+            ({"rarity": "Common"}, "common"),
+            ({"rarity": "Uncommon"}, "uncommon"),
+            ({"rarity": "Rare Holo"}, "rare"),
+            ({"rarity": "Rare Holo GX"}, "special"),
+            ({"rarity": "Rare", "name": "Charizard ex"}, "special"),
+            ({"rarity": "Rare Holo LV.X"}, "special"),
+            ({"rarity": "Rare Ultra", "name": "Charizard-GX"}, "full_art_special"),
+            ({"rarity": "Ultra Rare", "name": "Erika's Invitation"}, "full_art_rare"),
+            ({"rarity": "Full Art GX"}, "full_art_special"),
+            ({"rarity": "Rare Rainbow"}, "rainbow"),
+            ({"rarity": "Special Illustration Rare"}, "full_art_rare"),
+            ({"rarity": "Full Art Rare"}, "full_art_rare"),
+            ({"rarity": "Mega Hyper Rare"}, "gold"),
+            ({"rarity": None}, "rare"),
+        ]
+        for card, expected in examples:
+            with self.subTest(card=card):
+                self.assertEqual(drop_rarity(card), expected)
+
+    def test_mixed_drop_reuses_sets_only_when_needed(self):
+        sets = [
+            {"cards": [{"id": f"{set_id}-{i}"} for i in range(3)]}
+            for set_id in "ab"
+        ]
+        drop = draw_mixed_drop(sets, random.Random(4))
         self.assertEqual({card["id"][0] for card in drop}, {"a", "b"})
+        self.assertEqual(len({card["id"] for card in drop}), 3)
 
-    def test_mixed_drop_rolls_only_the_selected_sets_rates(self):
-        sets = [
-            {"cards": [{"id": "hit-a", "pull_rate": 1}]},
-            {"cards": [{"id": "hit-b", "pull_rate": 1}]},
-            {"cards": [{"id": "filler", "pull_rate": None}]},
-        ]
-
-        drop = draw_mixed_drop(sets, random.Random(1))
-
-        self.assertEqual(sum(card["pull_rate"] is not None for card in drop), 1)
-        self.assertEqual(drop.count(sets[2]["cards"][0]), 2)
+    def test_equal_card_records_from_different_sets_are_still_eligible(self):
+        card = {"name": "Card", "rarity": "Common"}
+        self.assertEqual(
+            draw_mixed_drop([{"cards": [card]} for _ in range(3)], random.Random(1)),
+            [card] * 3,
+        )
 
     def test_mixed_drop_handles_one_card_and_rejects_empty_sets(self):
         card = {"id": "only", "pull_rate": None}
@@ -89,7 +143,7 @@ class DropLogicTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             draw_mixed_drop([], random.Random(1))
 
-    def test_mixed_drop_with_no_filler_cards_still_returns_three(self):
+    def test_mixed_drop_with_only_rated_cards_still_returns_three(self):
         sets = [{"cards": [{"id": "only", "pull_rate": 1}]}]
         self.assertEqual(draw_mixed_drop(sets, random.Random(1)), sets[0]["cards"] * 3)
 

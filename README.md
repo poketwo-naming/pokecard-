@@ -85,9 +85,9 @@ The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
 and the full card list, artwork, and actual set names from the
 [Pokémon TCG API](https://pokemontcg.io/). The card catalog includes all
-available API sets (20,811 cards across 177 sets in the current catalog); only
-sets with published per-card rates use those rates, and no odds are invented
-for other sets. If the API interrupts a sync, rerun the command to resume from
+available API sets (20,811 cards across 177 sets in the current catalog).
+Published per-card rates are used for named-set drops. If the API interrupts
+a sync, rerun the command to resume from
 cached pages; the temporary cache is removed after a successful sync.
 Rate entries that cannot be matched unambiguously to a card record are reported
 in `drop_cards.json` and omitted rather than attached to the wrong card.
@@ -107,20 +107,26 @@ export DISCORD_BOT_TOKEN="your-token"
 python3 drop_bot.py
 ```
 
-`p!drop` and `p!d` mix cards from all sets by default; a drop may contain cards
-from different sets. Choose a single set explicitly with `p!drop Perfect Order`;
+`p!drop` and `p!d` mix cards from all sets by default, using three different
+sets whenever at least three are available. Choose a single set explicitly
+with `p!drop Perfect Order`;
 use `p!sets` to list available sets. All commands also accept uppercase `P!`,
 for example `P!d` and `P!dex`.
 Set `INVENTORY_DB_PATH` to a persistent disk location on your bot host so
 inventories survive restarts and redeploys.
 
-Each command performs one pull-rate roll for a selected set, then fills the
-remaining slots with cards that have no per-card rate entry where available.
-For a named set, a card listed as `1 in N` has a `1/N` chance per command.
-For a mixed drop, the set for that roll is chosen uniformly at random, so its
-cards' listed odds are conditional on that set being selected. Filler cards
-are chosen from randomly selected sets independently. Random drops are not
-guaranteed, even when a displayed cumulative chance rounds to 100%.
+Each mixed-drop slot rolls a rarity: common 60%, uncommon 22%, rare 10%,
+ex/GX/V and similar 5%, full-art ex/GX and similar 2%, rainbow 0.6%,
+illustration/full-art rare 0.3%, and gold/hyper rare 0.1%. These are bot
+weights, not published pack odds. Available weights are renormalized when a
+rarity is unavailable among eligible sets; cards are chosen randomly within
+the selected rarity. The catalog's rarity labels do not distinguish every
+artwork variant, so secret rares are treated as full-art rares, and cards with
+missing or unrecognized rarity are treated as rare.
+
+Named-set drops retain their published per-card rates: a card listed as
+`1 in N` has a `1/N` chance per command, with the remaining slots filled by
+cards without a rate where available.
 
 ### Run the Script
 
