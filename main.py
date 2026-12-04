@@ -145,15 +145,14 @@ class PokemonCardScraper:
             card['description'] = desc_elem.get_text(strip=True)
         
         return card if card.get('name') else None
-    
     def scrape_all_cards(self, params: Dict = None, use_live: bool = False) -> Dict[str, Any]:
         """
-        Scrape all cards with given parameters
+        Scrape or load cards
         
         Args:
             params: Query parameters for the request
-            use_live: If True, attempt to fetch from the live website.
-                     If False or fetch fails, use mock data.
+            use_live: If True, attempt to load live downloaded data.
+                     If False or file not found, use mock data.
         """
         default_params = {
             'cardName': '',
@@ -179,23 +178,20 @@ class PokemonCardScraper:
         
         print("Fetching Pokémon cards...")
         
-        # Try to fetch from live website if requested
+        # Try to load live downloaded data
         if use_live:
-            print("⚠ Attempting to fetch from live website...")
-            html = self.fetch_page(default_params)
-            
-            if html:
-                cards_list = self.parse_cards(html)
-                if cards_list:
-                    for card in cards_list:
-                        card_name = card.get('name', 'Unknown')
-                        self.cards[card_name] = card
-                    print(f"✓ Successfully fetched {len(self.cards)} cards from pokemon.com")
-                else:
-                    print("ℹ No cards found in live response, using mock data instead...")
+            import os
+            if os.path.exists('pokemon_cards_live.json'):
+                try:
+                    print("✓ Loading live downloaded data...")
+                    with open('pokemon_cards_live.json', 'r', encoding='utf-8') as f:
+                        self.cards = json.load(f)
+                    print(f"✓ Loaded {len(self.cards)} cards from pokemon_cards_live.json")
+                except Exception as e:
+                    print(f"ℹ Could not load live data ({e}), using mock data instead...")
                     self.cards = self.mock_cards.copy()
             else:
-                print("ℹ Live fetch failed (site uses JavaScript rendering), using mock data...")
+                print("ℹ Live data file not found. Run scraper_live.py first to download cards.")
                 self.cards = self.mock_cards.copy()
         else:
             # Use mock data by default
@@ -205,7 +201,7 @@ class PokemonCardScraper:
             'total': len(self.cards),
             'cards': self.cards,
             'fetched_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-            'note': 'Using mock data. See README for instructions to scrape live data with Selenium.'
+            'note': 'Using live data' if use_live and len(self.cards) > 10 else 'Using mock data'
         }
         
         return result
