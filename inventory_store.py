@@ -57,7 +57,12 @@ class InventoryStore:
                     set_name TEXT NOT NULL,
                     image_url TEXT,
                     rarity TEXT,
+                    print_number INTEGER NOT NULL DEFAULT 1,
                     claimed_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS card_prints (
+                    card_id TEXT PRIMARY KEY,
+                    print_count INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS inventory_owner_idx
                     ON inventory(owner_id, claimed_at, card_code);
@@ -68,6 +73,46 @@ class InventoryStore:
                     card_code TEXT NOT NULL UNIQUE REFERENCES inventory(card_code),
                     PRIMARY KEY(drop_id, slot)
                 );
+                """
+            )
+            inventory_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(inventory)")
+            }
+            if "print_number" not in inventory_columns:
+                connection.execute(
+                    "ALTER TABLE inventory ADD COLUMN print_number INTEGER NOT NULL DEFAULT 1"
+                )
+                previous_prints: dict[str, int] = {}
+                rows = connection.execute(
+                    """
+                    SELECT rowid, card_code, card_id
+                    FROM inventory
+                    ORDER BY claimed_at, rowid
+                    """
+                ).fetchall()
+                for row in rows:
+                    print_number = previous_prints.get(row["card_id"], 0) + 1
+                    previous_prints[row["card_id"]] = print_number
+                    connection.execute(
+                        "UPDATE inventory SET print_number = ? WHERE card_code = ?",
+                        (print_number, row["card_code"]),
+                    )
+                for card_id, print_count in previous_prints.items():
+                    connection.execute(
+                        "INSERT INTO card_prints(card_id, print_count) VALUES (?, ?)",
+                        (card_id, print_count),
+                    )
+
+            connection.execute(
+                """
+                INSERT INTO card_prints(card_id, print_count)
+                SELECT card_id, MAX(print_number)
+                FROM inventory
+                WHERE 1
+                GROUP BY card_id
+                ON CONFLICT(card_id) DO UPDATE SET
+                    print_count = MAX(print_count, excluded.print_count)
                 """
             )
 
@@ -135,7 +180,7 @@ class InventoryStore:
         self, drop_id: str, slot: int, owner_id: int, now: int | None = None
     ) -> dict[str, Any]:
         current_time = int(time.time()) if now is None else now
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 drop = connection.execute(
@@ -165,13 +210,29 @@ class InventoryStore:
                 ).fetchone():
                     card_code = uuid.uuid4().hex[:12].upper()
 
+                previous_print = connection.execute(
+                    "SELECT print_count FROM card_prints WHERE card_id = ?",
+                    (str(card["id"]),),
+                ).fetchone()
+                print_number = (
+                    previous_print["print_count"] + 1 if previous_print else 1
+                )
+                connection.execute(
+                    """
+                    INSERT INTO card_prints(card_id, print_count)
+                    VALUES (?, ?)
+                    ON CONFLICT(card_id) DO UPDATE SET
+                        print_count = excluded.print_count
+                    """,
+                    (str(card["id"]), print_number),
+                )
                 connection.execute(
                     """
                     INSERT INTO inventory(
                         card_code, owner_id, card_id, name, set_name,
-                        image_url, rarity, claimed_at
+                        image_url, rarity, print_number, claimed_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         card_code,
@@ -181,6 +242,7 @@ class InventoryStore:
                         card["set_name"],
                         card.get("image_url"),
                         card.get("rarity"),
+                        print_number,
                         current_time,
                     ),
                 )
@@ -196,7 +258,7 @@ class InventoryStore:
                 if connection.in_transaction:
                     connection.rollback()
 
-        return {**card, "card_code": card_code}
+        return {**card, "card_code": card_code, "print_number": print_number}
 
     def inventory_page(
         self, owner_id: int, page: int
@@ -211,7 +273,8 @@ class InventoryStore:
             ).fetchone()[0]
             rows = connection.execute(
                 """
-                SELECT card_code, card_id, name, set_name, image_url, rarity, claimed_at
+                SELECT card_code, card_id, name, set_name, image_url, rarity,
+                       print_number, claimed_at
                 FROM inventory
                 WHERE owner_id = ?
                 ORDER BY claimed_at DESC, rowid DESC

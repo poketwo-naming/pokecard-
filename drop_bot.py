@@ -90,8 +90,7 @@ class DropClaimView(discord.ui.View):
         button.disabled = True
         await interaction.response.edit_message(view=self)
         await interaction.followup.send(
-            f"Added **{card['name']}** to your `p!dex`. Card code: `{card['card_code']}`.",
-            ephemeral=True,
+            f"{interaction.user.mention} has claimed **{card['name']}**."
         )
 
 

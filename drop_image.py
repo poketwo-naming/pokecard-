@@ -101,7 +101,10 @@ def create_inventory_image(
         image_y = y + (INVENTORY_ROW_HEIGHT - thumbnail.height) // 2
         canvas.paste(thumbnail, (image_x, image_y))
 
-        details = f"{card['name']}  ·  {card['set_name']}  ·  {card['card_code']}"
+        details = (
+            f"{card['name']}  ·  {card['set_name']}  ·  "
+            f"Print #{card['print_number']}  ·  {card['card_code']}"
+        )
         draw.text(
             (68, y + (INVENTORY_ROW_HEIGHT - 11) // 2),
             details,

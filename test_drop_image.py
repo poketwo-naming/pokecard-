@@ -63,6 +63,7 @@ class DropImageTests(unittest.TestCase):
                     "name": "Pikachu",
                     "set_name": "Perfect Order",
                     "card_code": "ABC123",
+                    "print_number": 41,
                 }
             ],
             page=1,

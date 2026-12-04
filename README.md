@@ -75,7 +75,9 @@ buttons; the first person to click each button claims that card. Claimed cards
 are saved to the local SQLite inventory with a unique code for each copy.
 `p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
 to view page two. Each row shows a small card image, card name, set name, and
-copy code. Claims expire after 15 minutes.
+global print number for that exact card, followed by its unique copy code.
+Successful claims are announced publicly in the channel. Claims expire after
+15 minutes.
 
 The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)

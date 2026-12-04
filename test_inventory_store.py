@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,12 +37,15 @@ class InventoryStoreTests(unittest.TestCase):
         second_drop = self.store.create_drop(1, cards(), expires_at=100)
 
         first_copy = self.store.claim_card(first_drop, 0, owner_id=42, now=10)
-        second_copy = self.store.claim_card(second_drop, 0, owner_id=42, now=10)
+        second_copy = self.store.claim_card(second_drop, 0, owner_id=43, now=10)
 
         self.assertNotEqual(first_copy["card_code"], second_copy["card_code"])
+        self.assertEqual(first_copy["print_number"], 1)
+        self.assertEqual(second_copy["print_number"], 2)
         total, inventory = self.store.inventory_page(owner_id=42, page=1)
-        self.assertEqual(total, 2)
+        self.assertEqual(total, 1)
         self.assertEqual({card["set_name"] for card in inventory}, {"Perfect Order"})
+        self.assertEqual(inventory[0]["print_number"], 1)
 
     def test_a_drop_card_can_only_be_claimed_once(self):
         drop_id = self.store.create_drop(1, cards(), expires_at=100)
@@ -68,6 +72,45 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(total, 21)
         self.assertEqual(len(first_page), 20)
         self.assertEqual(len(second_page), 1)
+
+    def test_existing_inventory_is_migrated_into_global_prints(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as connection:
+            connection.execute(
+                """
+                CREATE TABLE inventory (
+                    card_code TEXT PRIMARY KEY,
+                    owner_id INTEGER NOT NULL,
+                    card_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    set_name TEXT NOT NULL,
+                    image_url TEXT,
+                    rarity TEXT,
+                    claimed_at INTEGER NOT NULL
+                )
+                """
+            )
+            connection.executemany(
+                """
+                INSERT INTO inventory(
+                    card_code, owner_id, card_id, name, set_name, claimed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("OLD000000001", 42, "same-card", "Pikachu", "Perfect Order", 1),
+                    ("OLD000000002", 43, "same-card", "Pikachu", "Perfect Order", 2),
+                ],
+            )
+
+        legacy_store = InventoryStore(legacy_path)
+        legacy_store.initialize()
+        legacy_cards = cards()
+        legacy_cards[0]["id"] = "same-card"
+        drop_id = legacy_store.create_drop(1, legacy_cards, expires_at=100)
+        card = legacy_store.claim_card(drop_id, 0, owner_id=44, now=10)
+
+        self.assertEqual(card["print_number"], 3)
 
 
 if __name__ == "__main__":
