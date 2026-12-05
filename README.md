@@ -88,7 +88,9 @@ one card every 10 minutes.
 Wishlists are saved in the same SQLite database as inventories:
 
 - `p!wishlist add pikachu` searches card names, with the most-wishlisted
-  results first. Browse the pages, select a card, and confirm using Yes or No.
+  results first. Cards with no wishlists are ordered by the bot's drop rarity,
+  rarest first; missing or unrecognized rarities count as rare. Browse the
+  pages, select a card, and confirm with Yes. No returns to the same results page.
 - `p!wishlist` shows your cards; each user can have up to 15 different cards.
 - `p!wishlist remove pikachu` removes a matching card. If more than one card
   has that exact name, select the one to remove.

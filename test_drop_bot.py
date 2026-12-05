@@ -85,6 +85,17 @@ class DropCommandTests(unittest.TestCase):
         result = search_wishlist_cards(cards, "PIKACHU", {"2": 7, "1": 2})
         self.assertEqual([card["id"] for card in result], ["2", "1"])
 
+    def test_unwishlisted_results_sort_by_rarity_after_wishlisted_cards(self):
+        cards = [
+            {"id": "common", "name": "Pikachu", "set_name": "A", "rarity": "Common"},
+            {"id": "gold", "name": "Pikachu", "set_name": "B", "rarity": "Hyper Rare"},
+            {"id": "rare", "name": "Pikachu", "set_name": "C", "rarity": "Rare"},
+            {"id": "wanted", "name": "Pikachu", "set_name": "D", "rarity": "Common"},
+            {"id": "unknown", "name": "Pikachu", "set_name": "E", "rarity": None},
+        ]
+        result = search_wishlist_cards(cards, "pikachu", {"wanted": 1})
+        self.assertEqual([card["id"] for card in result], ["wanted", "gold", "rare", "unknown", "common"])
+
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_expiry_removes_buttons_and_preserves_the_message_until_due(self):
@@ -300,6 +311,17 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         confirm = interaction.response.edit_message.await_args.kwargs["view"]
         await confirm.cancel.callback(interaction)
         store.add_wishlist_card.assert_not_called()
+        returned = interaction.response.edit_message.await_args.kwargs["view"]
+        self.assertIsInstance(returned, WishlistSearchView)
+        self.assertEqual(returned.page, 1)
+        self.assertFalse(returned.is_finished())
+        self.assertIn("11–12 of 12", interaction.response.edit_message.await_args.kwargs["embed"].description)
+        returned.children[0]._values = ["11"]
+        await returned.children[0].callback(interaction)
+        second_confirm = interaction.response.edit_message.await_args.kwargs["view"]
+        self.assertEqual(second_confirm.card["id"], "11")
+        await second_confirm.confirm.callback(interaction)
+        store.add_wishlist_card.assert_called_once_with(42, cards[11])
 
     async def test_remove_multiple_matches_prompts_and_single_match_removes(self):
         with tempfile.TemporaryDirectory() as directory:

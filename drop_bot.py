@@ -13,7 +13,7 @@ import requests
 from discord.ext import commands
 
 from drop_image import create_drop_image
-from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop
+from drop_logic import RARITY_WEIGHTS, choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
 from inventory_store import (
     CardAlreadyClaimedError,
     CardClaimCooldownError,
@@ -68,6 +68,7 @@ def search_wishlist_cards(
         (card for card in cards if query.casefold() in card["name"].casefold()),
         key=lambda card: (
             -counts.get(str(card["id"]), 0),
+            RARITY_WEIGHTS[drop_rarity(card)] if not counts.get(str(card["id"]), 0) else 0,
             card["name"].casefold(), card["set_name"].casefold(), str(card["id"]),
         ),
     )
@@ -90,8 +91,9 @@ class WishlistView(discord.ui.View):
 
 
 class WishlistConfirmView(WishlistView):
-    def __init__(self, owner_id: int, store: InventoryStore, card: dict[str, Any]):
-        super().__init__(owner_id, store)
+    def __init__(self, search_view: "WishlistSearchView", card: dict[str, Any]):
+        super().__init__(search_view.owner_id, search_view.store)
+        self.search_view = search_view
         self.card = card
 
     @discord.ui.button(label="Yes", style=discord.ButtonStyle.success)
@@ -110,7 +112,12 @@ class WishlistConfirmView(WishlistView):
 
     @discord.ui.button(label="No", style=discord.ButtonStyle.danger)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.edit_message(content="Wishlist addition cancelled.", embed=None, view=None)
+        previous = self.search_view
+        view = WishlistSearchView(
+            previous.owner_id, previous.store, previous.cards, previous.counts,
+            page=previous.page,
+        )
+        await interaction.response.edit_message(embed=view.embed(), view=view)
         self.stop()
 
 
@@ -147,7 +154,7 @@ class WishlistSelect(discord.ui.Select):
             if card.get("image_url"):
                 embed.set_image(url=card["image_url"])
             await interaction.response.edit_message(
-                embed=embed, view=WishlistConfirmView(view.owner_id, view.store, card)
+                embed=embed, view=WishlistConfirmView(view, card)
             )
         view.stop()
 
@@ -155,13 +162,13 @@ class WishlistSelect(discord.ui.Select):
 class WishlistSearchView(WishlistView):
     def __init__(
         self, owner_id: int, store: InventoryStore, cards: list[dict[str, Any]],
-        counts: dict[str, int], remove: bool = False,
+        counts: dict[str, int], remove: bool = False, page: int = 0,
     ):
         super().__init__(owner_id, store)
         self.cards = cards
         self.counts = counts
         self.remove = remove
-        self.page = 0
+        self.page = page
         self.update_components()
 
     def update_components(self) -> None:
