@@ -170,6 +170,16 @@ class InventoryStore:
                         "INSERT INTO card_prints(card_id, print_count) VALUES (?, ?)",
                         (card_id, print_count),
                     )
+            
+            # Migration: Add preserved_freshness column to card_sleeves if it doesn't exist
+            card_sleeves_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(card_sleeves)")
+            }
+            if "preserved_freshness" not in card_sleeves_columns:
+                connection.execute(
+                    "ALTER TABLE card_sleeves ADD COLUMN preserved_freshness INTEGER NOT NULL DEFAULT 5"
+                )
 
             connection.execute(
                 """
