@@ -130,6 +130,18 @@ class InventoryStore:
                 );
                 """
             )
+            
+            # Migration: Add dropper_id column to drop_sessions if it doesn't exist
+            drop_sessions_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(drop_sessions)")
+            }
+            if "dropper_id" not in drop_sessions_columns:
+                connection.execute(
+                    "ALTER TABLE drop_sessions ADD COLUMN dropper_id INTEGER NOT NULL DEFAULT 0"
+                )
+            
+            # Migration: Add print_number column to inventory if it doesn't exist
             inventory_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(inventory)")
