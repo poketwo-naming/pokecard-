@@ -125,7 +125,8 @@ class InventoryStore:
                 );
                 CREATE TABLE IF NOT EXISTS card_sleeves (
                     card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
-                    has_sleeve INTEGER NOT NULL DEFAULT 0
+                    has_sleeve INTEGER NOT NULL DEFAULT 0,
+                    preserved_freshness INTEGER NOT NULL DEFAULT 5
                 );
                 """
             )
@@ -384,8 +385,14 @@ class InventoryStore:
 
     def card_freshness(self, card_code: str, now: int | None = None) -> int:
         current_time = int(time.time()) if now is None else now
-        if self.has_sleeve(card_code):
-            return FRESHNESS_STARS
+        with self._connection() as connection:
+            sleeve_row = connection.execute(
+                "SELECT has_sleeve, preserved_freshness FROM card_sleeves WHERE card_code = ?",
+                (card_code,),
+            ).fetchone()
+        if sleeve_row and sleeve_row["has_sleeve"]:
+            return sleeve_row["preserved_freshness"]
+        
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT claimed_at FROM inventory WHERE card_code = ?", (card_code,)
@@ -539,15 +546,17 @@ class InventoryStore:
                 (owner_id, pokedollars, sleeves, last_daily, daily_streak),
             )
 
-    def add_sleeve(self, card_code: str) -> bool:
-        """Add a sleeve to a card and return True if successful."""
+    def add_sleeve(self, card_code: str, now: int | None = None) -> bool:
+        """Add a sleeve to a card and preserve its current freshness."""
+        current_time = int(time.time()) if now is None else now
+        freshness = self.card_freshness(card_code, current_time)
         with self._connection() as connection:
             connection.execute(
                 """
-                INSERT INTO card_sleeves(card_code, has_sleeve) VALUES (?, 1)
-                ON CONFLICT(card_code) DO UPDATE SET has_sleeve = 1
+                INSERT INTO card_sleeves(card_code, has_sleeve, preserved_freshness) VALUES (?, 1, ?)
+                ON CONFLICT(card_code) DO UPDATE SET has_sleeve = 1, preserved_freshness = excluded.preserved_freshness
                 """,
-                (card_code,),
+                (card_code, freshness),
             )
             return True
 
@@ -559,3 +568,72 @@ class InventoryStore:
                 (card_code,),
             ).fetchone()
         return bool(row and row["has_sleeve"])
+
+    def claim_daily_pd(self, owner_id: int, now: int | None = None) -> dict:
+        """
+        Claim daily PD reward. Can only be claimed once per day.
+        
+        Returns: {
+            "success": bool,
+            "message": str,
+            "pd_earned": int,
+            "streak_day": int,
+            "total_pd": int
+        }
+        """
+        current_time = int(time.time()) if now is None else now
+        current_date = current_time // 86400
+        
+        with self._connection() as connection:
+            user_items = self.get_user_items(owner_id)
+            last_daily = user_items["last_daily"]
+            daily_streak = user_items["daily_streak"]
+            
+            # Check if already claimed today
+            if last_daily == current_date:
+                return {
+                    "success": False,
+                    "message": "You have already claimed your daily PD today!",
+                    "pd_earned": 0,
+                    "streak_day": daily_streak,
+                    "total_pd": user_items["pokedollars"]
+                }
+            
+            # Check if streak should be reset (skipped a day)
+            if last_daily < current_date - 1:
+                # Skipped at least one day, reset streak
+                daily_streak = 0
+            else:
+                # Consecutive day, increment streak
+                daily_streak += 1
+            
+            # Ensure streak day is 1-7 (cycle back to 0 on 8th day for 0/750, then continues to 1000)
+            if daily_streak > 7:
+                daily_streak = 7
+            
+            # Calculate PD earned based on streak day
+            pd_ranges = {
+                0: (0, 750),      # Day 0 (after reset): 0-750
+                1: (0, 100),      # Day 1
+                2: (100, 250),    # Day 2
+                3: (250, 500),    # Day 3
+                4: (500, 750),    # Day 4
+                5: (0, 750),      # Day 5 (repeats like day 0)
+                6: (0, 750),      # Day 6 (repeats like day 0)
+                7: (0, 1000),     # Day 7 onwards
+            }
+            
+            min_pd, max_pd = pd_ranges[daily_streak]
+            pd_earned = min_pd  # For simplicity, award minimum; can be randomized
+            
+            # Update user items
+            new_pd = user_items["pokedollars"] + pd_earned
+            self.set_user_items(owner_id, pokedollars=new_pd, last_daily=current_date, daily_streak=daily_streak)
+            
+            return {
+                "success": True,
+                "message": f"Claimed {pd_earned} PD!",
+                "pd_earned": pd_earned,
+                "streak_day": daily_streak,
+                "total_pd": new_pd
+            }

@@ -732,7 +732,7 @@ def create_bot(
             return
         
         # Apply sleeve
-        store.add_sleeve(card_code)
+        store.add_sleeve(card_code, now=int(time.time()))
         new_sleeves = items["sleeves"] - 1
         store.set_user_items(ctx.author.id, sleeves=new_sleeves)
         
@@ -741,7 +741,10 @@ def create_bot(
             description=f"Your **{detail['name']}** now has a slay sleeve! ✨",
             color=discord.Color.purple(),
         )
-        embed.add_field(name="Freshness", value="⭐⭐⭐⭐⭐ (Frozen)", inline=False)
+        preserved_freshness = detail["freshness_stars"]
+        stars_filled = "⭐" * preserved_freshness
+        stars_empty = "☆" * (5 - preserved_freshness)
+        embed.add_field(name="Freshness", value=f"{stars_filled}{stars_empty} (Frozen)", inline=False)
         embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
         await ctx.send(embed=embed)
 
