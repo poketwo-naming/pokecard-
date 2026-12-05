@@ -603,45 +603,46 @@ def create_bot(
         # Increment streak
         streak = min(streak + 1, 7)
         
-        # Determine reward based on streak
-        daily_rewards = {
-            1: 0,
-            2: 100,
-            3: 250,
-            4: 500,
-            5: 0,
-            6: 0,
-            7: 1000,
+        # Determine reward range based on streak
+        daily_ranges = {
+            1: (0, 100),
+            2: (100, 250),
+            3: (250, 500),
+            4: (500, 750),
+            5: (0, 750),
+            6: (0, 750),
+            7: (0, 1000),
         }
         
-        reward = daily_rewards.get(streak, 0)
+        min_reward, max_reward = daily_ranges.get(streak, (0, 0))
+        reward = random.randint(min_reward, max_reward)
         new_pd = items["pokedollars"] + reward
         
         # Update items
         store.set_user_items(ctx.author.id, pokedollars=new_pd, last_daily=current_time, daily_streak=streak)
         
         # Display message with PD icon
-        display_text = f"💰 Day {streak} Reward\n"
         if streak == 1:
-            display_text += "0/100 PD"
+            range_display = "0/100 PD"
         elif streak == 2:
-            display_text += "100/250 PD"
+            range_display = "100/250 PD"
         elif streak == 3:
-            display_text += "250/500 PD"
+            range_display = "250/500 PD"
         elif streak == 4:
-            display_text += "500/750 PD"
+            range_display = "500/750 PD"
         elif streak == 5:
-            display_text += "0/750 PD"
+            range_display = "0/750 PD"
         elif streak == 6:
-            display_text += "0/750 PD"
+            range_display = "0/750 PD"
         elif streak >= 7:
-            display_text += "0/1000 PD"
+            range_display = "0/1000 PD"
         
         embed = discord.Embed(
             title="Daily Reward",
-            description=display_text,
+            description=f"💰 Day {streak} Reward\n{range_display}",
             color=discord.Color.gold(),
         )
+        embed.add_field(name="Earned", value=f"💰 +{reward} PD", inline=False)
         embed.add_field(name="Total PD", value=f"💰 {new_pd}", inline=False)
         embed.set_footer(text=f"Streak: {streak}/7 days")
         await ctx.send(embed=embed)
