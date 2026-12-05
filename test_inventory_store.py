@@ -36,8 +36,8 @@ class InventoryStoreTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_each_copy_gets_a_unique_code_and_claims_persist(self):
-        first_drop = self.store.create_drop(1, cards(), expires_at=100)
-        second_drop = self.store.create_drop(1, cards(), expires_at=100)
+        first_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        second_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
 
         first_copy = self.store.claim_card(first_drop, 0, owner_id=42, now=10)
         second_copy = self.store.claim_card(second_drop, 0, owner_id=43, now=10)
@@ -51,22 +51,22 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(inventory[0]["print_number"], 1)
 
     def test_a_drop_card_can_only_be_claimed_once(self):
-        drop_id = self.store.create_drop(1, cards(), expires_at=100)
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         self.store.claim_card(drop_id, 0, owner_id=42, now=10)
 
         with self.assertRaises(CardAlreadyClaimedError):
             self.store.claim_card(drop_id, 0, owner_id=43, now=10)
 
     def test_expired_drop_cannot_be_claimed(self):
-        drop_id = self.store.create_drop(1, cards(), expires_at=10)
+        drop_id = self.store.create_drop(1, cards(), expires_at=10, dropper_id=999)
 
         with self.assertRaises(DropExpiredError):
             self.store.claim_card(drop_id, 0, owner_id=42, now=10)
 
     def test_expired_published_drops_remain_until_buttons_are_removed(self):
-        drop_id = self.store.create_drop(123, cards(), expires_at=10)
+        drop_id = self.store.create_drop(123, cards(), expires_at=10, dropper_id=999)
         self.store.set_drop_message(drop_id, 456, expires_at=20)
-        unpublished = self.store.create_drop(123, cards(), expires_at=10)
+        unpublished = self.store.create_drop(123, cards(), expires_at=10, dropper_id=999)
 
         pending = self.store.pending_drops(now=20)
 
@@ -83,8 +83,8 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.pending_drops(now=20), [])
 
     def test_user_can_claim_again_after_ten_minutes(self):
-        first_drop = self.store.create_drop(1, cards(), expires_at=2000)
-        second_drop = self.store.create_drop(1, cards(), expires_at=2000)
+        first_drop = self.store.create_drop(1, cards(), expires_at=2000, dropper_id=999)
+        second_drop = self.store.create_drop(1, cards(), expires_at=2000, dropper_id=999)
         self.store.claim_card(first_drop, 0, owner_id=42, now=10)
         restarted_store = InventoryStore(self.store.path)
         restarted_store.initialize()
@@ -100,7 +100,7 @@ class InventoryStoreTests(unittest.TestCase):
 
     def test_inventory_pages_are_capped_at_twenty_cards(self):
         for _ in range(7):
-            drop_id = self.store.create_drop(1, cards(), expires_at=100)
+            drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
             for slot in range(3):
                 self.store.claim_card(
                     drop_id, slot, owner_id=42, now=10, cooldown_seconds=0
@@ -142,7 +142,7 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(restarted.wishlist_notification_users(["card-0"]), [])
 
     def test_inventory_shows_global_wishlist_count_for_card_id(self):
-        drop = self.store.create_drop(1, cards(), expires_at=100)
+        drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         self.store.claim_card(drop, 0, owner_id=42, now=10)
         self.store.add_wishlist_card(42, cards()[0])
         self.store.add_wishlist_card(43, cards()[0])
@@ -182,10 +182,47 @@ class InventoryStoreTests(unittest.TestCase):
         legacy_store.initialize()
         legacy_cards = cards()
         legacy_cards[0]["id"] = "same-card"
-        drop_id = legacy_store.create_drop(1, legacy_cards, expires_at=100)
+        drop_id = legacy_store.create_drop(1, legacy_cards, expires_at=100, dropper_id=999)
         card = legacy_store.claim_card(drop_id, 0, owner_id=44, now=10)
 
         self.assertEqual(card["print_number"], 3)
+
+    def test_card_freshness_decays_from_five_to_zero_over_seven_days(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+        card_code = claimed["card_code"]
+
+        # At claim time, should have 5 stars
+        self.assertEqual(self.store.card_freshness(card_code, now=10), 5)
+
+        # At midpoint (3.5 days), should have ~2-3 stars (2.5 rounds to 2 or 3)
+        three_days_later = 10 + (3 * 24 * 3600)
+        freshness_at_3_days = self.store.card_freshness(card_code, now=three_days_later)
+        self.assertIn(freshness_at_3_days, [2, 3])
+
+        # At 7 days, should have 0 stars
+        seven_days_later = 10 + (7 * 24 * 3600)
+        self.assertEqual(self.store.card_freshness(card_code, now=seven_days_later), 0)
+
+        # After 7 days, should still be 0
+        eight_days_later = 10 + (8 * 24 * 3600)
+        self.assertEqual(self.store.card_freshness(card_code, now=eight_days_later), 0)
+
+    def test_card_detail_returns_freshness_and_dropper_info(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+        card_code = claimed["card_code"]
+
+        detail = self.store.card_detail(card_code, now=10)
+
+        self.assertIsNotNone(detail)
+        self.assertEqual(detail["card_code"], card_code)
+        self.assertEqual(detail["owner_id"], 42)
+        self.assertEqual(detail["dropper_id"], 999)
+        self.assertEqual(detail["freshness_stars"], 5)
+        self.assertEqual(detail["print_number"], 1)
+        self.assertEqual(detail["name"], "Pikachu")
+        self.assertEqual(detail["set_name"], "Perfect Order")
 
 
 if __name__ == "__main__":

@@ -405,6 +405,45 @@ def create_bot(
         if message != "Available sets: ":
             await ctx.send(message.rstrip(", "))
 
+    @bot.command(name="v", aliases=["view"])
+    async def view_card(ctx: commands.Context, card_code: str) -> None:
+        """View detailed information about a claimed card, including its freshness."""
+        detail = store.card_detail(card_code)
+        if not detail:
+            await ctx.send("Card not found.")
+            return
+
+        freshness = detail["freshness_stars"]
+        stars_filled = "⭐" * freshness
+        stars_empty = "☆" * (5 - freshness)
+        freshness_display = stars_filled + stars_empty
+
+        embed = discord.Embed(
+            title=f"{detail['name']} · {detail['set_name']}",
+            color=discord.Color.blue(),
+        )
+        if detail["image_url"]:
+            embed.set_image(url=detail["image_url"])
+        
+        owner = bot.get_user(detail["owner_id"])
+        owner_mention = owner.mention if owner else f"<@{detail['owner_id']}>"
+        
+        dropper = None
+        dropper_mention = "Unknown"
+        if detail["dropper_id"]:
+            dropper = bot.get_user(detail["dropper_id"])
+            dropper_mention = dropper.mention if dropper else f"<@{detail['dropper_id']}>"
+
+        embed.add_field(name="Freshness", value=freshness_display, inline=False)
+        embed.add_field(name="Print", value=f"#{detail['print_number']}", inline=True)
+        embed.add_field(name="Set", value=detail["set_name"], inline=True)
+        embed.add_field(name="Owner", value=owner_mention, inline=True)
+        embed.add_field(name="Dropped by", value=dropper_mention, inline=True)
+        embed.add_field(name="Wishlist Count", value=detail["wishlist_count"], inline=True)
+        embed.add_field(name="Card Code", value=f"`{card_code}`", inline=False)
+
+        await ctx.send(embed=embed)
+
     @bot.command(name="dex")
     async def dex(ctx: commands.Context, page: int = 1) -> None:
         if page < 1:
@@ -500,7 +539,7 @@ def create_bot(
             return
 
         expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
-        drop_id = store.create_drop(ctx.channel.id, cards, expires_at)
+        drop_id = store.create_drop(ctx.channel.id, cards, expires_at, ctx.author.id)
         view = DropClaimView(store, drop_id, cards, expires_at)
         users = store.wishlist_notification_users([str(card["id"]) for card in cards])
         # Keep each message below Discord's mention and content limits.

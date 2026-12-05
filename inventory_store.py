@@ -9,6 +9,9 @@ from typing import Any, Iterator
 
 PAGE_SIZE = 20
 WISHLIST_LIMIT = 15
+FRESHNESS_STARS = 5
+FRESHNESS_DAYS = 7
+FRESHNESS_SECONDS = FRESHNESS_DAYS * 24 * 60 * 60
 
 
 class DropExpiredError(Exception):
@@ -61,6 +64,7 @@ class InventoryStore:
                     drop_id TEXT PRIMARY KEY,
                     channel_id INTEGER NOT NULL,
                     message_id INTEGER,
+                    dropper_id INTEGER NOT NULL,
                     cards_json TEXT NOT NULL,
                     expires_at INTEGER NOT NULL
                 );
@@ -107,6 +111,10 @@ class InventoryStore:
                 CREATE TABLE IF NOT EXISTS wishlist_settings (
                     owner_id INTEGER PRIMARY KEY,
                     notifications INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS card_drops (
+                    card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
+                    dropper_id INTEGER NOT NULL
                 );
                 """
             )
@@ -156,6 +164,7 @@ class InventoryStore:
         channel_id: int,
         cards: list[dict[str, Any]],
         expires_at: int,
+        dropper_id: int,
     ) -> str:
         if len(cards) != 3:
             raise ValueError("A drop must contain exactly three cards")
@@ -164,10 +173,10 @@ class InventoryStore:
         with self._connection() as connection:
             connection.execute(
                 """
-                INSERT INTO drop_sessions(drop_id, channel_id, cards_json, expires_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO drop_sessions(drop_id, channel_id, dropper_id, cards_json, expires_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (drop_id, channel_id, json.dumps(cards), expires_at),
+                (drop_id, channel_id, dropper_id, json.dumps(cards), expires_at),
             )
         return drop_id
 
@@ -236,7 +245,7 @@ class InventoryStore:
             try:
                 drop = connection.execute(
                     """
-                    SELECT cards_json, expires_at
+                    SELECT cards_json, expires_at, dropper_id
                     FROM drop_sessions WHERE drop_id = ?
                     """,
                     (drop_id,),
@@ -317,6 +326,10 @@ class InventoryStore:
                     (drop_id, slot, owner_id, card_code),
                 )
                 connection.execute(
+                    "INSERT INTO card_drops(card_code, dropper_id) VALUES (?, ?)",
+                    (card_code, drop["dropper_id"]),
+                )
+                connection.execute(
                     """
                     INSERT INTO user_cooldowns(owner_id, action, available_at)
                     VALUES (?, 'claim', ?)
@@ -357,6 +370,41 @@ class InventoryStore:
                 (owner_id, PAGE_SIZE, offset),
             ).fetchall()
         return total, [dict(row) for row in rows]
+
+    def card_freshness(self, card_code: str, now: int | None = None) -> int:
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT claimed_at FROM inventory WHERE card_code = ?", (card_code,)
+            ).fetchone()
+        if not row:
+            return 0
+        age_seconds = current_time - row["claimed_at"]
+        if age_seconds >= FRESHNESS_SECONDS:
+            return 0
+        stars = FRESHNESS_STARS * (1 - age_seconds / FRESHNESS_SECONDS)
+        return int(round(stars))
+
+    def card_detail(self, card_code: str, now: int | None = None) -> dict[str, Any] | None:
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name,
+                       i.image_url, i.print_number, i.claimed_at, cd.dropper_id,
+                       (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
+                           AS wishlist_count
+                FROM inventory i
+                LEFT JOIN card_drops cd ON cd.card_code = i.card_code
+                WHERE i.card_code = ?
+                """,
+                (card_code,),
+            ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["freshness_stars"] = self.card_freshness(card_code, current_time)
+        return result
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
         with self._connection() as connection:
