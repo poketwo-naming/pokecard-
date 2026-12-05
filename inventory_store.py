@@ -637,3 +637,12 @@ class InventoryStore:
                 "streak_day": daily_streak,
                 "total_pd": new_pd
             }
+
+    def reset_all_cooldowns(self, action: str = "claim") -> int:
+        """Reset all cooldowns for a specific action. Returns number of users affected."""
+        with self._connection() as connection:
+            result = connection.execute(
+                "DELETE FROM user_cooldowns WHERE action = ?",
+                (action,),
+            )
+            return result.rowcount
