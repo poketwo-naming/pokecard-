@@ -8,6 +8,7 @@ from typing import Any, Iterator
 
 
 PAGE_SIZE = 20
+WISHLIST_LIMIT = 15
 
 
 class DropExpiredError(Exception):
@@ -22,6 +23,14 @@ class CardClaimCooldownError(Exception):
     def __init__(self, retry_after: int):
         self.retry_after = retry_after
         super().__init__("You are on cooldown for claiming cards.")
+
+
+class WishlistFullError(Exception):
+    pass
+
+
+class WishlistDuplicateError(Exception):
+    pass
 
 
 class InventoryStore:
@@ -84,6 +93,20 @@ class InventoryStore:
                     owner_id INTEGER NOT NULL,
                     card_code TEXT NOT NULL UNIQUE REFERENCES inventory(card_code),
                     PRIMARY KEY(drop_id, slot)
+                );
+                CREATE TABLE IF NOT EXISTS wishlist (
+                    owner_id INTEGER NOT NULL,
+                    card_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    set_name TEXT NOT NULL,
+                    image_url TEXT,
+                    number TEXT,
+                    PRIMARY KEY(owner_id, card_id)
+                );
+                CREATE INDEX IF NOT EXISTS wishlist_card_idx ON wishlist(card_id);
+                CREATE TABLE IF NOT EXISTS wishlist_settings (
+                    owner_id INTEGER PRIMARY KEY,
+                    notifications INTEGER NOT NULL DEFAULT 0
                 );
                 """
             )
@@ -322,13 +345,94 @@ class InventoryStore:
             ).fetchone()[0]
             rows = connection.execute(
                 """
-                SELECT card_code, card_id, name, set_name, image_url, rarity,
-                       print_number, claimed_at
-                FROM inventory
-                WHERE owner_id = ?
-                ORDER BY claimed_at DESC, rowid DESC
+                SELECT i.card_code, i.card_id, i.name, i.set_name, i.image_url,
+                       i.rarity, i.print_number, i.claimed_at,
+                       (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
+                           AS wishlist_count
+                FROM inventory i
+                WHERE i.owner_id = ?
+                ORDER BY i.claimed_at DESC, i.rowid DESC
                 LIMIT ? OFFSET ?
                 """,
                 (owner_id, PAGE_SIZE, offset),
             ).fetchall()
         return total, [dict(row) for row in rows]
+
+    def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute(
+                "SELECT 1 FROM wishlist WHERE owner_id = ? AND card_id = ?",
+                (owner_id, str(card["id"])),
+            ).fetchone():
+                raise WishlistDuplicateError("That card is already on your wishlist.")
+            count = connection.execute(
+                "SELECT COUNT(*) FROM wishlist WHERE owner_id = ?", (owner_id,)
+            ).fetchone()[0]
+            if count >= WISHLIST_LIMIT:
+                raise WishlistFullError("Your wishlist is full (15 cards).")
+            connection.execute(
+                """
+                INSERT INTO wishlist(owner_id, card_id, name, set_name, image_url, number)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (owner_id, str(card["id"]), card["name"], card["set_name"],
+                 card.get("image_url"), card.get("number")),
+            )
+
+    def remove_wishlist_card(self, owner_id: int, card_id: str) -> bool:
+        with self._connection() as connection:
+            result = connection.execute(
+                "DELETE FROM wishlist WHERE owner_id = ? AND card_id = ?",
+                (owner_id, card_id),
+            )
+            return result.rowcount == 1
+
+    def wishlist_cards(self, owner_id: int) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT card_id AS id, name, set_name, image_url, number
+                FROM wishlist WHERE owner_id = ? ORDER BY name, set_name, card_id
+                """,
+                (owner_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def wishlist_counts(self) -> dict[str, int]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT card_id, COUNT(*) AS count FROM wishlist GROUP BY card_id"
+            ).fetchall()
+        return {row["card_id"]: row["count"] for row in rows}
+
+    def toggle_wishlist_notifications(self, owner_id: int) -> bool:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """
+                INSERT INTO wishlist_settings(owner_id, notifications) VALUES (?, 1)
+                ON CONFLICT(owner_id) DO UPDATE SET notifications = 1 - notifications
+                """,
+                (owner_id,),
+            )
+            return bool(connection.execute(
+                "SELECT notifications FROM wishlist_settings WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()[0])
+
+    def wishlist_notification_users(self, card_ids: list[str]) -> list[int]:
+        if not card_ids:
+            return []
+        placeholders = ",".join("?" for _ in card_ids)
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT DISTINCT w.owner_id FROM wishlist w
+                JOIN wishlist_settings s ON s.owner_id = w.owner_id
+                WHERE s.notifications = 1 AND w.card_id IN ({placeholders})
+                ORDER BY w.owner_id
+                """,
+                card_ids,
+            ).fetchall()
+        return [row["owner_id"] for row in rows]

@@ -14,10 +14,13 @@ from unittest.mock import AsyncMock, Mock, patch
 from drop_bot import (
     DROP_CLAIM_TIMEOUT_SECONDS,
     DropClaimView,
+    WishlistConfirmView,
+    WishlistSearchView,
     create_bot,
     create_inventory_embed,
     expire_drop_message,
     select_drop_set,
+    search_wishlist_cards,
 )
 from inventory_store import DropExpiredError, InventoryStore
 
@@ -58,6 +61,7 @@ class DropCommandTests(unittest.TestCase):
         self.assertIn("Perfect Order", embed.description)
         self.assertIn("Print #41", embed.description)
         self.assertIn("ABC123", embed.description)
+        self.assertIn("♡ 0", embed.description)
         self.assertFalse(embed.image.url)
 
     def test_drop_set_is_random_unless_a_set_is_requested(self):
@@ -71,6 +75,15 @@ class DropCommandTests(unittest.TestCase):
     def test_unknown_requested_set_is_rejected(self):
         with self.assertRaises(ValueError):
             select_drop_set([{"name": "Perfect Order"}], "Unknown Set")
+
+    def test_search_is_case_insensitive_and_orders_by_wishlist_count(self):
+        cards = [
+            {"id": "1", "name": "Pikachu", "set_name": "A"},
+            {"id": "2", "name": "Pikachu ex", "set_name": "B"},
+            {"id": "3", "name": "Mew", "set_name": "C"},
+        ]
+        result = search_wishlist_cards(cards, "PIKACHU", {"2": 7, "1": 2})
+        self.assertEqual([card["id"] for card in result], ["2", "1"])
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
@@ -200,8 +213,12 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             for name in ("Perfect Order", "Surging Sparks")
         ]
         store = Mock()
+        store.wishlist_counts.return_value = {}
+        store.wishlist_notification_users.return_value = []
         bot = create_bot(sets, store)
         ctx = Mock()
+        ctx.author.id = 1
+        ctx.author.mention = "<@1>"
         ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
         ctx.channel.id = 1
         try:
@@ -223,9 +240,13 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         ]
         store = Mock()
         store.create_drop.return_value = "drop-id"
+        store.wishlist_counts.return_value = {}
+        store.wishlist_notification_users.return_value = []
         bot = create_bot([{"name": "Test", "cards": cards}], store)
         ctx = Mock()
         ctx.channel.id = 1
+        ctx.author.id = 1
+        ctx.author.mention = "<@1>"
         ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
         try:
             with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
@@ -239,6 +260,105 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(expire.await_args.args[3], 1060)
         finally:
             await bot.close()
+
+    async def test_wishlist_selection_requires_owner_and_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            card = {"id": "1", "name": "Pikachu", "set_name": "Test", "image_url": "https://example.com/card.png"}
+            view = WishlistSearchView(42, store, [card], {})
+            interaction = Mock()
+            interaction.user.id = 43
+            interaction.response.send_message = AsyncMock()
+            self.assertFalse(await view.interaction_check(interaction))
+            self.assertEqual(store.wishlist_cards(42), [])
+            interaction.user.id = 42
+            interaction.response.edit_message = AsyncMock()
+            view.children[0]._values = ["0"]
+            await view.children[0].callback(interaction)
+            confirm = interaction.response.edit_message.await_args.kwargs["view"]
+            self.assertIsInstance(confirm, WishlistConfirmView)
+            self.assertEqual(store.wishlist_cards(42), [])
+            await confirm.confirm.callback(interaction)
+            self.assertEqual(store.wishlist_cards(42)[0]["id"], "1")
+
+    async def test_search_pages_and_cancel_do_not_add_cards(self):
+        store = Mock()
+        cards = [
+            {"id": str(i), "name": "Pikachu", "set_name": f"Set {i}"}
+            for i in range(12)
+        ]
+        view = WishlistSearchView(42, store, cards, {})
+        interaction = Mock()
+        interaction.response.edit_message = AsyncMock()
+        self.assertIn("1–10 of 12", view.embed().description)
+        await view.children[2].callback(interaction)
+        self.assertIn("11–12 of 12", view.embed().description)
+        self.assertEqual(len(view.children[0].options), 2)
+        view.children[0]._values = ["10"]
+        await view.children[0].callback(interaction)
+        confirm = interaction.response.edit_message.await_args.kwargs["view"]
+        await confirm.cancel.callback(interaction)
+        store.add_wishlist_card.assert_not_called()
+
+    async def test_remove_multiple_matches_prompts_and_single_match_removes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            cards = [
+                {"id": str(i), "name": "Pikachu", "set_name": f"Set {i}"}
+                for i in range(2)
+            ]
+            for card in cards:
+                store.add_wishlist_card(42, card)
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                command = bot.get_command("wishlist remove")
+                await command.callback(ctx, card_name="pikachu")
+                view = ctx.send.await_args.kwargs["view"]
+                self.assertEqual(len(store.wishlist_cards(42)), 2)
+                interaction = Mock()
+                interaction.response.edit_message = AsyncMock()
+                view.children[0]._values = ["0"]
+                await view.children[0].callback(interaction)
+                self.assertEqual(len(store.wishlist_cards(42)), 1)
+                await command.callback(ctx, card_name="Pikachu")
+                self.assertEqual(store.wishlist_cards(42), [])
+            finally:
+                await bot.close()
+
+    async def test_drop_pings_dropper_and_opted_in_wishlisters(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            store.add_wishlist_card(2, cards[0])
+            store.add_wishlist_card(3, cards[0])
+            store.toggle_wishlist_notifications(2)
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 1
+            ctx.author.mention = "<@1>"
+            ctx.channel.id = 4
+            ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
+            try:
+                with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                     patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                     patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
+                    await bot.get_command("drop").callback(ctx)
+                    content = ctx.send.await_args.args[0]
+                    self.assertIn("<@1>", content)
+                    self.assertIn("<@2>", content)
+                    self.assertNotIn("<@3>", content)
+                    self.assertEqual(
+                        {user.id for user in ctx.send.await_args.kwargs["allowed_mentions"].users},
+                        {1, 2},
+                    )
+            finally:
+                await bot.close()
 
 
 if __name__ == "__main__":

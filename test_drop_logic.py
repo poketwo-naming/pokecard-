@@ -16,6 +16,43 @@ class DropLogicTests(unittest.TestCase):
         self.assertEqual(choose_rated_card(cards, 0.25)["id"], "uncommon")
         self.assertIsNone(choose_rated_card(cards, 0.75))
 
+    def test_wishlist_count_reduces_rated_probability(self):
+        cards = [{"id": "rare", "pull_rate": 4}]
+        self.assertIsNotNone(choose_rated_card(cards, 0.24))
+        self.assertIsNone(choose_rated_card(cards, 0.13, {"rare": 1}))
+        self.assertIsNotNone(choose_rated_card(cards, 0.12, {"rare": 1}))
+
+    def test_wishlist_count_reduces_filler_and_mixed_card_selection(self):
+        cards = [{"id": str(i), "rarity": "Common", "pull_rate": None} for i in range(5)]
+        counts = {"0": 9}
+        named_rng = random.Random(7)
+        mixed_rng = random.Random(7)
+        named = sum(
+            card["id"] == "0"
+            for _ in range(3000)
+            for card in draw_drop(cards, named_rng, counts)
+        )
+        mixed = sum(
+            card["id"] == "0"
+            for _ in range(3000)
+            for card in draw_mixed_drop([{"cards": cards}], mixed_rng, counts)
+        )
+        self.assertLess(named, 500)
+        self.assertLess(mixed, 500)
+
+    def test_wishlist_weight_also_applies_across_rarities(self):
+        cards = [{"id": "common", "rarity": "Common"}] + [
+            {"id": str(i), "rarity": "Rare"} for i in range(5)
+        ]
+        def common_count(wishlist_counts):
+            rng = random.Random(12)
+            return sum(
+                card["id"] == "common"
+                for _ in range(2000)
+                for card in draw_mixed_drop([{"cards": cards}], rng, wishlist_counts)
+            )
+        self.assertLess(common_count({"common": 99}), common_count({}) / 3)
+
     def test_drop_contains_three_distinct_cards_and_only_rate_hit(self):
         cards = [
             {"id": "rare", "pull_rate": 2},

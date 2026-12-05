@@ -77,11 +77,31 @@ are saved to the local SQLite inventory with a unique code for each copy.
 to view page two. The inventory is a Discord embed; each row shows a card
 symbol, card name, set name, global print number for that exact card, and its
 unique copy code.
+The number after `♡` is how many users have that exact card on their wishlists,
+not the number of copies owned.
 Successful claims are announced publicly in the channel. Drops expire after
 one minute, and their buttons are removed automatically. If the bot is offline
 at expiry, it removes the buttons when it reconnects. Each user can run
 `p!drop`/`p!d` once every 20 minutes and claim
 one card every 10 minutes.
+
+Wishlists are saved in the same SQLite database as inventories:
+
+- `p!wishlist add pikachu` searches card names, with the most-wishlisted
+  results first. Browse the pages, select a card, and confirm using Yes or No.
+- `p!wishlist` shows your cards; each user can have up to 15 different cards.
+- `p!wishlist remove pikachu` removes a matching card. If more than one card
+  has that exact name, select the one to remove.
+- `p!wishlist set` toggles wishlist drop notifications on or off; they are off
+  by default. When an opted-in user's wishlisted card drops, they are mentioned
+  above the drop image. The person who requested the drop is always mentioned.
+
+Each wishlister reduces a card's selection weight to `1 / (1 + wishlist count)`
+of its original weight. Mixed drops apply this within and across rarity pools;
+named-set drops apply it to published hit probabilities and filler selection.
+The remaining odds are redistributed to other eligible cards. When there are
+too few alternatives, the bot still fills all three slots, so a card cannot
+always become rarer (for example, in a set containing only one card).
 
 The bot imports per-card odds from the
 [Barno Collects Pull Rate Calculator](https://barnocollects.com/pull-rate-calculator)
@@ -120,14 +140,14 @@ inventories survive restarts and redeploys.
 Each mixed-drop slot rolls a rarity: common 60%, uncommon 22%, rare 10%,
 ex/GX/V and similar 5%, full-art ex/GX and similar 2%, rainbow 0.6%,
 illustration/full-art rare 0.3%, and gold/hyper rare 0.1%. These are bot
-weights, not published pack odds. Available weights are renormalized when a
+weights before wishlist adjustments, not published pack odds. Available weights are renormalized when a
 rarity is unavailable among eligible sets; cards are chosen randomly within
 the selected rarity. The catalog's rarity labels do not distinguish every
 artwork variant, so secret rares are treated as full-art rares, and cards with
 missing or unrecognized rarity are treated as rare.
 
 Named-set drops retain their published per-card rates: a card listed as
-`1 in N` has a `1/N` chance per command, with the remaining slots filled by
+`1 in N` has a `1/N` hit chance per command before wishlist adjustments, with the remaining slots filled by
 cards without a rate where available.
 
 ### Run the Script

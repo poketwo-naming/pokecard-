@@ -8,6 +8,8 @@ from inventory_store import (
     CardClaimCooldownError,
     DropExpiredError,
     InventoryStore,
+    WishlistDuplicateError,
+    WishlistFullError,
 )
 
 
@@ -110,6 +112,41 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(total, 21)
         self.assertEqual(len(first_page), 20)
         self.assertEqual(len(second_page), 1)
+
+    def test_wishlist_limit_duplicates_removal_and_persistence(self):
+        for index in range(15):
+            self.store.add_wishlist_card(42, {**cards()[0], "id": str(index)})
+        with self.assertRaises(WishlistDuplicateError):
+            self.store.add_wishlist_card(42, {**cards()[0], "id": "0"})
+        with self.assertRaises(WishlistFullError):
+            self.store.add_wishlist_card(42, {**cards()[0], "id": "15"})
+        self.store.add_wishlist_card(43, {**cards()[0], "id": "0"})
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        self.assertEqual(len(restarted.wishlist_cards(42)), 15)
+        self.assertEqual(restarted.wishlist_counts()["0"], 2)
+        self.assertTrue(restarted.remove_wishlist_card(42, "0"))
+        self.assertFalse(restarted.remove_wishlist_card(42, "0"))
+        restarted.add_wishlist_card(42, {**cards()[0], "id": "15"})
+        self.assertEqual(restarted.wishlist_counts()["0"], 1)
+
+    def test_notifications_are_opt_in_deduplicated_and_persistent(self):
+        for owner in (42, 43):
+            for card in cards()[:2]:
+                self.store.add_wishlist_card(owner, card)
+        self.assertEqual(self.store.wishlist_notification_users(["card-0"]), [])
+        self.assertTrue(self.store.toggle_wishlist_notifications(42))
+        restarted = InventoryStore(self.store.path)
+        self.assertEqual(restarted.wishlist_notification_users(["card-0", "card-1"]), [42])
+        self.assertFalse(restarted.toggle_wishlist_notifications(42))
+        self.assertEqual(restarted.wishlist_notification_users(["card-0"]), [])
+
+    def test_inventory_shows_global_wishlist_count_for_card_id(self):
+        drop = self.store.create_drop(1, cards(), expires_at=100)
+        self.store.claim_card(drop, 0, owner_id=42, now=10)
+        self.store.add_wishlist_card(42, cards()[0])
+        self.store.add_wishlist_card(43, cards()[0])
+        self.assertEqual(self.store.inventory_page(42, 1)[1][0]["wishlist_count"], 2)
 
     def test_existing_inventory_is_migrated_into_global_prints(self):
         legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"

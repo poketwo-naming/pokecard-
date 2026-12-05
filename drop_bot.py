@@ -19,6 +19,8 @@ from inventory_store import (
     CardClaimCooldownError,
     DropExpiredError,
     InventoryStore,
+    WishlistDuplicateError,
+    WishlistFullError,
 )
 
 
@@ -38,7 +40,8 @@ def create_inventory_embed(
     if cards:
         description = "\n".join(
             f"🃏 **{card['name']}** · {card['set_name']} · "
-            f"Print #{card['print_number']} · `{card['card_code']}`"
+            f"Print #{card['print_number']} · `{card['card_code']}` · "
+            f"♡ {card.get('wishlist_count', 0)}"
             for card in cards
         )
     else:
@@ -51,6 +54,146 @@ def create_inventory_embed(
     )
     embed.set_footer(text=f"{total} card(s) · 20 cards per page")
     return embed
+
+
+def card_label(card: dict[str, Any]) -> str:
+    number = f" #{card['number']}" if card.get("number") else ""
+    return f"{card['name']} · {card['set_name']}{number}"
+
+
+def search_wishlist_cards(
+    cards: list[dict[str, Any]], query: str, counts: dict[str, int]
+) -> list[dict[str, Any]]:
+    return sorted(
+        (card for card in cards if query.casefold() in card["name"].casefold()),
+        key=lambda card: (
+            -counts.get(str(card["id"]), 0),
+            card["name"].casefold(), card["set_name"].casefold(), str(card["id"]),
+        ),
+    )
+
+
+class WishlistView(discord.ui.View):
+    def __init__(self, owner_id: int, store: InventoryStore):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.store = store
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who ran this command can use these controls.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+
+class WishlistConfirmView(WishlistView):
+    def __init__(self, owner_id: int, store: InventoryStore, card: dict[str, Any]):
+        super().__init__(owner_id, store)
+        self.card = card
+
+    @discord.ui.button(label="Yes", style=discord.ButtonStyle.success)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        try:
+            self.store.add_wishlist_card(self.owner_id, self.card)
+        except (WishlistFullError, WishlistDuplicateError) as error:
+            await interaction.response.edit_message(content=str(error), embed=None, view=None)
+            self.stop()
+            return
+        await interaction.response.edit_message(
+            content=f"Added **{discord.utils.escape_markdown(card_label(self.card))}** to your wishlist.",
+            embed=None, view=None,
+        )
+        self.stop()
+
+    @discord.ui.button(label="No", style=discord.ButtonStyle.danger)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(content="Wishlist addition cancelled.", embed=None, view=None)
+        self.stop()
+
+
+class WishlistSelect(discord.ui.Select):
+    def __init__(self, view: "WishlistSearchView"):
+        start = view.page * 10
+        options = [
+            discord.SelectOption(
+                label=card_label(card)[:100],
+                description=f"Wishlist: {view.counts.get(str(card['id']), 0)}",
+                value=str(index),
+            )
+            for index, card in enumerate(view.cards[start:start + 10], start=start)
+        ]
+        super().__init__(placeholder="Select a card", options=options)
+        self.search_view = view
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        view = self.search_view
+        card = view.cards[int(self.values[0])]
+        if view.remove:
+            removed = view.store.remove_wishlist_card(view.owner_id, str(card["id"]))
+            message = (
+                f"Removed **{discord.utils.escape_markdown(card_label(card))}** from your wishlist."
+                if removed else "That card is no longer on your wishlist."
+            )
+            await interaction.response.edit_message(content=message, embed=None, view=None)
+        else:
+            embed = discord.Embed(
+                title="Add to your wishlist?",
+                description=discord.utils.escape_markdown(card_label(card)),
+                color=discord.Color.gold(),
+            )
+            if card.get("image_url"):
+                embed.set_image(url=card["image_url"])
+            await interaction.response.edit_message(
+                embed=embed, view=WishlistConfirmView(view.owner_id, view.store, card)
+            )
+        view.stop()
+
+
+class WishlistSearchView(WishlistView):
+    def __init__(
+        self, owner_id: int, store: InventoryStore, cards: list[dict[str, Any]],
+        counts: dict[str, int], remove: bool = False,
+    ):
+        super().__init__(owner_id, store)
+        self.cards = cards
+        self.counts = counts
+        self.remove = remove
+        self.page = 0
+        self.update_components()
+
+    def update_components(self) -> None:
+        self.clear_items()
+        self.add_item(WishlistSelect(self))
+        for label, direction, disabled in (
+            ("Previous", -1, self.page == 0),
+            ("Next", 1, (self.page + 1) * 10 >= len(self.cards)),
+        ):
+            button = discord.ui.Button(label=label, disabled=disabled)
+
+            async def change_page(interaction: discord.Interaction, step: int = direction) -> None:
+                self.page += step
+                self.update_components()
+                await interaction.response.edit_message(embed=self.embed(), view=self)
+
+            button.callback = change_page
+            self.add_item(button)
+
+    def embed(self) -> discord.Embed:
+        start = self.page * 10
+        lines = [
+            f"`{index + 1}.` ♡{self.counts.get(str(card['id']), 0)} · "
+            f"{discord.utils.escape_markdown(card_label(card))}"
+            for index, card in enumerate(self.cards[start:start + 10], start=start)
+        ]
+        return discord.Embed(
+            title="Choose a card to remove" if self.remove else "Card results",
+            description=f"Showing {start + 1}–{min(start + 10, len(self.cards))} of {len(self.cards)}\n"
+                        + "\n".join(lines),
+            color=discord.Color.gold(),
+        )
 
 
 def select_drop_set(
@@ -198,6 +341,7 @@ def create_bot(
     intents = discord.Intents.default()
     intents.message_content = True
     bot = commands.Bot(command_prefix=("p!", "P!"), intents=intents)
+    catalog = [card for card_set in sets for card in card_set["cards"]]
 
     restored_drop_ids: set[str] = set()
     expiry_tasks: set[asyncio.Task[None]] = set()
@@ -273,18 +417,74 @@ def create_bot(
             embed=create_inventory_embed(cards, page, total_pages, total)
         )
 
+    @bot.group(name="wishlist", invoke_without_command=True)
+    async def wishlist(ctx: commands.Context) -> None:
+        cards = store.wishlist_cards(ctx.author.id)
+        counts = store.wishlist_counts()
+        description = "\n".join(
+            f"♡{counts.get(str(card['id']), 0)} · "
+            f"{discord.utils.escape_markdown(card_label(card))}"
+            for card in cards
+        ) or "Your wishlist is empty. Use `p!wishlist add <card name>`."
+        embed = discord.Embed(title="Your wishlist", description=description, color=discord.Color.gold())
+        embed.set_footer(text=f"{len(cards)}/15 cards")
+        await ctx.send(embed=embed)
+
+    @wishlist.command(name="add")
+    async def wishlist_add(ctx: commands.Context, *, card_name: str) -> None:
+        query = card_name.strip()
+        if not query:
+            await ctx.send("Provide a card name: `p!wishlist add <card name>`.")
+            return
+        counts = store.wishlist_counts()
+        cards = search_wishlist_cards(catalog, query, counts)
+        if not cards:
+            await ctx.send("No cards found with that name.")
+            return
+        view = WishlistSearchView(ctx.author.id, store, cards, counts)
+        await ctx.send(embed=view.embed(), view=view)
+
+    @wishlist.command(name="remove")
+    async def wishlist_remove(ctx: commands.Context, *, card_name: str) -> None:
+        query = card_name.strip().casefold()
+        cards = [
+            card for card in store.wishlist_cards(ctx.author.id)
+            if card["name"].casefold() == query
+        ]
+        if not cards:
+            await ctx.send("No card with that name is on your wishlist.")
+        elif len(cards) == 1:
+            removed = store.remove_wishlist_card(ctx.author.id, str(cards[0]["id"]))
+            await ctx.send(
+                f"Removed **{discord.utils.escape_markdown(card_label(cards[0]))}** from your wishlist."
+                if removed else "That card is no longer on your wishlist."
+            )
+        else:
+            counts = store.wishlist_counts()
+            cards = search_wishlist_cards(cards, card_name.strip(), counts)
+            view = WishlistSearchView(ctx.author.id, store, cards, counts, remove=True)
+            await ctx.send(embed=view.embed(), view=view)
+
+    @wishlist.command(name="set")
+    async def wishlist_set(ctx: commands.Context) -> None:
+        enabled = store.toggle_wishlist_notifications(ctx.author.id)
+        await ctx.send(f"Wishlist drop notifications are now {'on' if enabled else 'off'}.")
+
     @bot.command(name="drop", aliases=["d"])
     @commands.cooldown(1, 20 * 60, commands.BucketType.user)
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
+        counts = store.wishlist_counts()
         if set_name:
             try:
                 card_set = select_drop_set(sets, set_name)
             except ValueError:
                 await ctx.send("Unknown set. Use `p!sets` to see available sets.")
                 return
-            cards = draw_drop(card_set["cards"])
+            cards = (draw_drop(card_set["cards"], wishlist_counts=counts)
+                     if counts else draw_drop(card_set["cards"]))
         else:
-            cards = draw_mixed_drop(sets)
+            cards = (draw_mixed_drop(sets, wishlist_counts=counts)
+                     if counts else draw_mixed_drop(sets))
         cards = [{**card, "set_name": card["set_name"]} for card in cards]
         try:
             image = await asyncio.to_thread(create_drop_image, cards)
@@ -295,7 +495,33 @@ def create_bot(
         expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
         drop_id = store.create_drop(ctx.channel.id, cards, expires_at)
         view = DropClaimView(store, drop_id, cards, expires_at)
-        message = await ctx.send(file=discord.File(image, filename="drop.png"), view=view)
+        users = store.wishlist_notification_users([str(card["id"]) for card in cards])
+        # Keep each message below Discord's mention and content limits.
+        chunks = [users[index:index + 80] for index in range(0, len(users), 80)]
+        for chunk in chunks[:-1]:
+            await ctx.send(
+                "A card from your wishlist is dropping: " + ", ".join(f"<@{user_id}>" for user_id in chunk),
+                allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=False,
+                    users=[discord.Object(id=user_id) for user_id in chunk],
+                    replied_user=False,
+                ),
+            )
+        last_chunk = chunks[-1] if chunks else []
+        content = f"{ctx.author.mention} dropped these cards!"
+        if last_chunk:
+            content += "\nA card from your wishlist is dropping: " + ", ".join(
+                f"<@{user_id}>" for user_id in last_chunk
+            )
+        allowed_users = [ctx.author.id, *last_chunk]
+        message = await ctx.send(
+            content, file=discord.File(image, filename="drop.png"), view=view,
+            allowed_mentions=discord.AllowedMentions(
+                everyone=False, roles=False,
+                users=[discord.Object(id=user_id) for user_id in allowed_users],
+                replied_user=False,
+            ),
+        )
         expires_at = math.ceil(time.time() + DROP_CLAIM_TIMEOUT_SECONDS)
         view.expires_at = expires_at
         store.set_drop_message(drop_id, message.id, expires_at)
