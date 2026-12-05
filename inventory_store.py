@@ -116,6 +116,17 @@ class InventoryStore:
                     card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
                     dropper_id INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS user_items (
+                    owner_id INTEGER PRIMARY KEY,
+                    pokedollars INTEGER NOT NULL DEFAULT 0,
+                    sleeves INTEGER NOT NULL DEFAULT 0,
+                    last_daily INTEGER NOT NULL DEFAULT 0,
+                    daily_streak INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS card_sleeves (
+                    card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
+                    has_sleeve INTEGER NOT NULL DEFAULT 0
+                );
                 """
             )
             inventory_columns = {
@@ -373,6 +384,8 @@ class InventoryStore:
 
     def card_freshness(self, card_code: str, now: int | None = None) -> int:
         current_time = int(time.time()) if now is None else now
+        if self.has_sleeve(card_code):
+            return FRESHNESS_STARS
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT claimed_at FROM inventory WHERE card_code = ?", (card_code,)
@@ -393,9 +406,11 @@ class InventoryStore:
                 SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name,
                        i.image_url, i.print_number, i.claimed_at, cd.dropper_id,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
-                           AS wishlist_count
+                           AS wishlist_count,
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve
                 FROM inventory i
                 LEFT JOIN card_drops cd ON cd.card_code = i.card_code
+                LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
                 WHERE i.card_code = ?
                 """,
                 (card_code,),
@@ -484,3 +499,63 @@ class InventoryStore:
                 card_ids,
             ).fetchall()
         return [row["owner_id"] for row in rows]
+
+    def get_user_items(self, owner_id: int) -> dict[str, int]:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT pokedollars, sleeves, last_daily, daily_streak
+                FROM user_items WHERE owner_id = ?
+                """,
+                (owner_id,),
+            ).fetchone()
+        if not row:
+            return {"pokedollars": 0, "sleeves": 0, "last_daily": 0, "daily_streak": 0}
+        return dict(row)
+
+    def set_user_items(self, owner_id: int, pokedollars: int | None = None, sleeves: int | None = None,
+                       last_daily: int | None = None, daily_streak: int | None = None) -> None:
+        with self._connection() as connection:
+            current = self.get_user_items(owner_id)
+            if pokedollars is None:
+                pokedollars = current["pokedollars"]
+            if sleeves is None:
+                sleeves = current["sleeves"]
+            if last_daily is None:
+                last_daily = current["last_daily"]
+            if daily_streak is None:
+                daily_streak = current["daily_streak"]
+            
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars, sleeves, last_daily, daily_streak)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    pokedollars = excluded.pokedollars,
+                    sleeves = excluded.sleeves,
+                    last_daily = excluded.last_daily,
+                    daily_streak = excluded.daily_streak
+                """,
+                (owner_id, pokedollars, sleeves, last_daily, daily_streak),
+            )
+
+    def add_sleeve(self, card_code: str) -> bool:
+        """Add a sleeve to a card and return True if successful."""
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO card_sleeves(card_code, has_sleeve) VALUES (?, 1)
+                ON CONFLICT(card_code) DO UPDATE SET has_sleeve = 1
+                """,
+                (card_code,),
+            )
+            return True
+
+    def has_sleeve(self, card_code: str) -> bool:
+        """Check if a card has a sleeve."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT has_sleeve FROM card_sleeves WHERE card_code = ?",
+                (card_code,),
+            ).fetchone()
+        return bool(row and row["has_sleeve"])

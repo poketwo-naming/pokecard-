@@ -417,6 +417,8 @@ def create_bot(
         stars_filled = "⭐" * freshness
         stars_empty = "☆" * (5 - freshness)
         freshness_display = stars_filled + stars_empty
+        if detail["has_sleeve"]:
+            freshness_display += " ✨ (Slay)"
 
         embed = discord.Embed(
             title=f"{detail['name']} · {detail['set_name']}",
@@ -572,6 +574,175 @@ def create_bot(
         view.expires_at = expires_at
         store.set_drop_message(drop_id, message.id, expires_at)
         schedule_expiry(drop_id, message, expires_at, view.lock)
+
+    @bot.command(name="inv", aliases=["inventory"])
+    async def inventory(ctx: commands.Context) -> None:
+        """View your Pokédollar and item inventory."""
+        items = store.get_user_items(ctx.author.id)
+        embed = discord.Embed(
+            title="Your Inventory",
+            color=discord.Color.gold(),
+        )
+        embed.add_field(name="Pokédollars", value=f"💰 {items['pokedollars']} PD", inline=False)
+        embed.add_field(name="Sleeves", value=f"🛡️ {items['sleeves']}", inline=False)
+        await ctx.send(embed=embed)
+
+    @bot.command(name="daily")
+    @commands.cooldown(1, 86400, commands.BucketType.user)
+    async def daily(ctx: commands.Context) -> None:
+        """Claim your daily Pokédollars based on your streak."""
+        current_time = int(time.time())
+        items = store.get_user_items(ctx.author.id)
+        last_daily = items["last_daily"]
+        streak = items["daily_streak"]
+        
+        # Check if streak is still active (within 48 hours)
+        if last_daily > 0 and current_time - last_daily > 86400 * 2:
+            streak = 0
+        
+        # Increment streak
+        streak = min(streak + 1, 7)
+        
+        # Determine reward based on streak
+        daily_rewards = {
+            1: 0,
+            2: 100,
+            3: 250,
+            4: 500,
+            5: 0,
+            6: 0,
+            7: 1000,
+        }
+        
+        reward = daily_rewards.get(streak, 0)
+        new_pd = items["pokedollars"] + reward
+        
+        # Update items
+        store.set_user_items(ctx.author.id, pokedollars=new_pd, last_daily=current_time, daily_streak=streak)
+        
+        # Display message with PD icon
+        display_text = f"💰 Day {streak} Reward\n"
+        if streak == 1:
+            display_text += "0/100 PD"
+        elif streak == 2:
+            display_text += "100/250 PD"
+        elif streak == 3:
+            display_text += "250/500 PD"
+        elif streak == 4:
+            display_text += "500/750 PD"
+        elif streak == 5:
+            display_text += "0/750 PD"
+        elif streak == 6:
+            display_text += "0/750 PD"
+        elif streak >= 7:
+            display_text += "0/1000 PD"
+        
+        embed = discord.Embed(
+            title="Daily Reward",
+            description=display_text,
+            color=discord.Color.gold(),
+        )
+        embed.add_field(name="Total PD", value=f"💰 {new_pd}", inline=False)
+        embed.set_footer(text=f"Streak: {streak}/7 days")
+        await ctx.send(embed=embed)
+
+    @daily.error
+    async def daily_error(ctx: commands.Context, error: commands.CommandError) -> None:
+        if isinstance(error, commands.CommandOnCooldown):
+            hours, remainder = divmod(math.ceil(error.retry_after), 3600)
+            minutes = remainder // 60
+            await ctx.send(
+                f"You can claim your daily reward again in {hours}h {minutes}m."
+            )
+            return
+        raise error
+
+    @bot.command(name="shop")
+    async def shop(ctx: commands.Context) -> None:
+        """View the shop."""
+        embed = discord.Embed(
+            title="Shop",
+            description="Purchase items to enhance your cards",
+            color=discord.Color.blue(),
+        )
+        embed.add_field(name="🛡️ Sleeves", value="500 PD per sleeve", inline=False)
+        embed.add_field(name="How to buy", value="Use `p!buy sleeves <amount>`", inline=False)
+        await ctx.send(embed=embed)
+
+    @bot.command(name="buy")
+    async def buy(ctx: commands.Context, item: str, amount: int) -> None:
+        """Buy items from the shop."""
+        if item.lower() not in ["sleeve", "sleeves"]:
+            await ctx.send("Invalid item. Use `p!shop` to see available items.")
+            return
+        
+        if amount < 1:
+            await ctx.send("You must buy at least 1 item.")
+            return
+        
+        cost = 500 * amount
+        items = store.get_user_items(ctx.author.id)
+        
+        if items["pokedollars"] < cost:
+            await ctx.send(
+                f"You don't have enough Pokédollars. "
+                f"You need {cost} PD but only have {items['pokedollars']} PD."
+            )
+            return
+        
+        new_pd = items["pokedollars"] - cost
+        new_sleeves = items["sleeves"] + amount
+        store.set_user_items(ctx.author.id, pokedollars=new_pd, sleeves=new_sleeves)
+        
+        embed = discord.Embed(
+            title="Purchase Successful",
+            color=discord.Color.green(),
+        )
+        embed.add_field(name="Item", value=f"🛡️ Sleeve{'s' if amount != 1 else ''}", inline=False)
+        embed.add_field(name="Amount", value=str(amount), inline=False)
+        embed.add_field(name="Cost", value=f"💰 {cost} PD", inline=False)
+        embed.add_field(name="New Balance", value=f"💰 {new_pd} PD", inline=False)
+        await ctx.send(embed=embed)
+
+    @bot.command(name="add")
+    async def add_item(ctx: commands.Context, item_type: str, card_code: str) -> None:
+        """Add an item to a card."""
+        if item_type.lower() not in ["sleeve", "sleeves"]:
+            await ctx.send("Invalid item type. You can only add sleeves to cards.")
+            return
+        
+        # Check if card exists and belongs to user
+        detail = store.card_detail(card_code)
+        if not detail:
+            await ctx.send("Card not found.")
+            return
+        
+        if detail["owner_id"] != ctx.author.id:
+            await ctx.send("That's not your card!")
+            return
+        
+        if detail["has_sleeve"]:
+            await ctx.send("That card already has a sleeve.")
+            return
+        
+        items = store.get_user_items(ctx.author.id)
+        if items["sleeves"] < 1:
+            await ctx.send("You don't have any sleeves. Use `p!buy sleeves 1` to get one.")
+            return
+        
+        # Apply sleeve
+        store.add_sleeve(card_code)
+        new_sleeves = items["sleeves"] - 1
+        store.set_user_items(ctx.author.id, sleeves=new_sleeves)
+        
+        embed = discord.Embed(
+            title="Sleeve Applied",
+            description=f"Your **{detail['name']}** now has a slay sleeve! ✨",
+            color=discord.Color.purple(),
+        )
+        embed.add_field(name="Freshness", value="⭐⭐⭐⭐⭐ (Frozen)", inline=False)
+        embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
+        await ctx.send(embed=embed)
 
     @drop.error
     async def drop_error(ctx: commands.Context, error: commands.CommandError) -> None:

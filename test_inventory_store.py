@@ -224,6 +224,48 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(detail["name"], "Pikachu")
         self.assertEqual(detail["set_name"], "Perfect Order")
 
+    def test_user_items_start_empty(self):
+        items = self.store.get_user_items(42)
+        self.assertEqual(items["pokedollars"], 0)
+        self.assertEqual(items["sleeves"], 0)
+        self.assertEqual(items["daily_streak"], 0)
+
+    def test_set_and_get_user_items(self):
+        self.store.set_user_items(42, pokedollars=500, sleeves=3, daily_streak=5)
+        items = self.store.get_user_items(42)
+        self.assertEqual(items["pokedollars"], 500)
+        self.assertEqual(items["sleeves"], 3)
+        self.assertEqual(items["daily_streak"], 5)
+
+    def test_sleeve_on_card_keeps_it_at_five_stars(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+        card_code = claimed["card_code"]
+
+        # At 7 days, normally would be 0 stars
+        seven_days_later = 10 + (7 * 24 * 3600)
+        self.assertEqual(self.store.card_freshness(card_code, now=seven_days_later), 0)
+
+        # Apply sleeve
+        self.store.add_sleeve(card_code)
+        self.assertTrue(self.store.has_sleeve(card_code))
+
+        # Now should stay at 5 stars
+        self.assertEqual(self.store.card_freshness(card_code, now=seven_days_later), 5)
+        self.assertEqual(self.store.card_freshness(card_code, now=10 + (30 * 24 * 3600)), 5)
+
+    def test_card_detail_includes_sleeve_status(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+        card_code = claimed["card_code"]
+
+        detail = self.store.card_detail(card_code, now=10)
+        self.assertEqual(detail["has_sleeve"], 0)
+
+        self.store.add_sleeve(card_code)
+        detail = self.store.card_detail(card_code, now=10)
+        self.assertEqual(detail["has_sleeve"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
