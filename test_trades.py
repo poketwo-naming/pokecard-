@@ -136,9 +136,16 @@ class TradeTests(unittest.TestCase):
         
         # Accept and confirm
         self.store.accept_trade(trade_id, 456)
-        self.store.confirm_trade(trade_id, 123)
+        self.store.confirm_trade(trade_id, 123)  # First player confirms
         
-        # Check trade is completed
+        # Check trade is not yet completed
+        trade = self.store.get_trade(trade_id)
+        self.assertEqual(trade["status"], "pending")
+        
+        # Second player confirms to complete
+        self.store.confirm_trade(trade_id, 456)
+        
+        # Check trade is now completed
         trade = self.store.get_trade(trade_id)
         self.assertEqual(trade["status"], "completed")
         
@@ -177,6 +184,7 @@ class TradeTests(unittest.TestCase):
         self.store.set_user_items(123, pokedollars=100)
         self.store.set_user_items(456, pokedollars=100)
         self.store.confirm_trade(trade_id_1, 123)
+        self.store.confirm_trade(trade_id_1, 456)  # Both must confirm to complete
         
         # Get active trades
         active_trades = self.store.get_active_trades(123)

@@ -171,7 +171,9 @@ class InventoryStore:
                     responder_sleeves INTEGER NOT NULL DEFAULT 0,
                     created_at INTEGER NOT NULL,
                     expires_at INTEGER NOT NULL,
-                    responder_accepted INTEGER NOT NULL DEFAULT 0
+                    responder_accepted INTEGER NOT NULL DEFAULT 0,
+                    initiator_confirmed INTEGER NOT NULL DEFAULT 0,
+                    responder_confirmed INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS trades_responder_idx
                     ON trades(responder_id, status, expires_at);
@@ -226,6 +228,20 @@ class InventoryStore:
             if "preserved_freshness" not in card_sleeves_columns:
                 connection.execute(
                     "ALTER TABLE card_sleeves ADD COLUMN preserved_freshness INTEGER NOT NULL DEFAULT 5"
+                )
+
+            # Migration: Add confirmation columns to trades table if they don't exist
+            trades_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(trades)")
+            }
+            if "initiator_confirmed" not in trades_columns:
+                connection.execute(
+                    "ALTER TABLE trades ADD COLUMN initiator_confirmed INTEGER NOT NULL DEFAULT 0"
+                )
+            if "responder_confirmed" not in trades_columns:
+                connection.execute(
+                    "ALTER TABLE trades ADD COLUMN responder_confirmed INTEGER NOT NULL DEFAULT 0"
                 )
 
             connection.execute(
@@ -959,7 +975,7 @@ class InventoryStore:
             )
 
     def confirm_trade(self, trade_id: str, user_id: int) -> None:
-        """Confirm and complete a trade."""
+        """Mark user as confirmed for a trade. Both must confirm to complete."""
         trade = self.get_trade(trade_id)
         if not trade:
             raise TradeNotFoundError("Trade not found")
@@ -973,6 +989,29 @@ class InventoryStore:
         if not trade["responder_accepted"]:
             raise ValueError("Responder has not accepted the trade yet")
         
+        # Mark this user as confirmed
+        is_initiator = user_id == trade["initiator_id"]
+        
+        with self._connection() as connection:
+            if is_initiator:
+                connection.execute(
+                    "UPDATE trades SET initiator_confirmed = 1 WHERE trade_id = ?",
+                    (trade_id,),
+                )
+            else:
+                connection.execute(
+                    "UPDATE trades SET responder_confirmed = 1 WHERE trade_id = ?",
+                    (trade_id,),
+                )
+        
+        # Refresh to check if both have confirmed
+        trade = self.get_trade(trade_id)
+        
+        # Only complete if both have confirmed
+        if not (trade["initiator_confirmed"] and trade["responder_confirmed"]):
+            return
+        
+        # Both confirmed, now complete the trade
         initiator_id = trade["initiator_id"]
         responder_id = trade["responder_id"]
         

@@ -89,13 +89,15 @@ p!tc
 p!tconf
 ```
 
-Confirms the trade. Both players must have accepted for either player to confirm.
+**Both players must confirm the trade for it to complete.** When you confirm, you will either:
+- See "Trade Completed!" if the other player has also confirmed
+- See "Waiting for the other player to confirm..." if waiting for them
 
 **Flow:**
 1. Initiator uses `p!t <user>` to start trade (in channel)
 2. Responder clicks Accept button (in the same channel)
 3. Both players use `p!ta` to add items (in the same channel)
-4. Either player uses `p!t c` to confirm and complete
+4. **Both players** use `p!t c` to confirm and complete (trade only completes when both confirm)
 
 ## Trade Details
 
@@ -125,7 +127,9 @@ CREATE TABLE trades (
     responder_sleeves INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    responder_accepted INTEGER NOT NULL DEFAULT 0
+    responder_accepted INTEGER NOT NULL DEFAULT 0,
+    initiator_confirmed INTEGER NOT NULL DEFAULT 0,
+    responder_confirmed INTEGER NOT NULL DEFAULT 0
 );
 ```
 
@@ -223,9 +227,12 @@ Bot: Trade Status
 **Confirm the trade:**
 ```
 User1: p!t c
+Bot: ✅ You have confirmed the trade. Waiting for the other player to confirm...
+
+User2: p!t c
 Bot: Trade Completed!
-     You gave: 1 card(s), 100 PD
-     User2 gave: 1 card(s), 50 PD
+     You gave: 1 card(s), 50 PD
+     User1 gave: 1 card(s), 100 PD
 ```
 
 **Result:**

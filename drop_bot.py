@@ -930,9 +930,73 @@ def create_bot(
         embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
         await ctx.send(embed=embed)
 
+    async def build_trade_status_embed(trade: dict, bot: commands.Bot) -> discord.Embed:
+        """Build a detailed trade status embed showing all items for both players."""
+        initiator = await bot.fetch_user(trade["initiator_id"])
+        responder = await bot.fetch_user(trade["responder_id"])
+        
+        embed = discord.Embed(
+            title="Trade Status",
+            color=discord.Color.blue(),
+        )
+        
+        # Initiator's items - with detailed breakdown
+        initiator_cards = json.loads(trade["initiator_cards_json"])
+        initiator_description = []
+        
+        if initiator_cards:
+            initiator_description.append(f"**Cards ({len(initiator_cards)}):**")
+            for card_code in initiator_cards:
+                initiator_description.append(f"  • {card_code}")
+        
+        if trade["initiator_pokedollars"]:
+            initiator_description.append(f"**PD:** {trade['initiator_pokedollars']}")
+        
+        if trade["initiator_sleeves"]:
+            initiator_description.append(f"**Sleeves:** {trade['initiator_sleeves']}")
+        
+        if initiator_description:
+            embed.add_field(
+                name=f"🔵 {initiator.name} (Initiator) offers",
+                value="\n".join(initiator_description),
+                inline=False
+            )
+        else:
+            embed.add_field(name=f"🔵 {initiator.name} (Initiator) offers", value="*(nothing yet)*", inline=False)
+        
+        # Responder's items - with detailed breakdown
+        responder_cards = json.loads(trade["responder_cards_json"])
+        responder_description = []
+        
+        if responder_cards:
+            responder_description.append(f"**Cards ({len(responder_cards)}):**")
+            for card_code in responder_cards:
+                responder_description.append(f"  • {card_code}")
+        
+        if trade["responder_pokedollars"]:
+            responder_description.append(f"**PD:** {trade['responder_pokedollars']}")
+        
+        if trade["responder_sleeves"]:
+            responder_description.append(f"**Sleeves:** {trade['responder_sleeves']}")
+        
+        if responder_description:
+            embed.add_field(
+                name=f"🔴 {responder.name} (Responder) offers",
+                value="\n".join(responder_description),
+                inline=False
+            )
+        else:
+            embed.add_field(name=f"🔴 {responder.name} (Responder) offers", value="*(nothing yet)*", inline=False)
+        
+        status_text = "✅ Accepted" if trade["responder_accepted"] else "⏳ Waiting for acceptance"
+        embed.add_field(name="Status", value=status_text, inline=False)
+        embed.set_footer(text=f"Use p!ta to add items, p!t c to confirm, p!t x to cancel")
+        
+        return embed
+
     @bot.command(name="t", aliases=["trade"])
     async def trade(ctx: commands.Context, *args) -> None:
-        """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel."""
+        """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel, p!t c to confirm."""
         if not hasattr(bot, "active_trades"):
             bot.active_trades = {}
         
@@ -943,13 +1007,16 @@ def create_bot(
         elif len(args) == 1 and args[0].lower() == "x":
             # Case: p!t x - cancel trade
             action = "cancel"
+        elif len(args) == 1 and args[0].lower() == "c":
+            # Case: p!t c - confirm trade
+            action = "confirm"
         elif len(args) >= 1:
             # Case: p!t <user> - try to initiate trade
             action = "initiate"
             try:
                 target_user = await commands.UserConverter().convert(ctx, args[0])
             except commands.BadArgument:
-                await ctx.send("Invalid user. Use `p!t <@user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+                await ctx.send("Invalid user. Use `p!t <@user>` to start a trade, `p!t` to view, `p!t c` to confirm, or `p!t x` to cancel.")
                 return
         else:
             await ctx.send("Invalid usage.")
@@ -991,7 +1058,89 @@ def create_bot(
                 await ctx.send(f"Error cancelling trade: {str(e)}")
             return
         
-        # Case 2: p!t with no args - view current trade
+        # Case 2: p!t c - confirm trade
+        if action == "confirm":
+            if not hasattr(bot, "active_trades"):
+                await ctx.send("No active trades found.")
+                return
+            
+            # Find trade involving this user
+            user_trade = None
+            for trade_id, trade_info in bot.active_trades.items():
+                if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                    try:
+                        trade = store.get_trade(trade_id)
+                        if trade and trade["status"] == "pending":
+                            user_trade = (trade_id, trade)
+                            break
+                    except:
+                        pass
+            
+            if not user_trade:
+                await ctx.send("You don't have any active trades to confirm.")
+                return
+            
+            trade_id, trade = user_trade
+            
+            try:
+                store.confirm_trade(trade_id, ctx.author.id)
+                
+                # Refresh trade to check if completed
+                trade = store.get_trade(trade_id)
+                
+                if trade["status"] == "completed":
+                    initiator = await bot.fetch_user(trade["initiator_id"])
+                    responder = await bot.fetch_user(trade["responder_id"])
+                    
+                    embed = discord.Embed(
+                        title="Trade Completed!",
+                        description="The trade has been successfully completed.",
+                        color=discord.Color.green(),
+                    )
+                    
+                    initiator_cards = json.loads(trade["initiator_cards_json"])
+                    responder_cards = json.loads(trade["responder_cards_json"])
+                    
+                    if initiator_cards or trade["initiator_pokedollars"] or trade["initiator_sleeves"]:
+                        items = []
+                        if initiator_cards:
+                            items.append(f"{len(initiator_cards)} card(s)")
+                        if trade["initiator_pokedollars"]:
+                            items.append(f"{trade['initiator_pokedollars']} PD")
+                        if trade["initiator_sleeves"]:
+                            items.append(f"{trade['initiator_sleeves']} sleeve(s)")
+                        embed.add_field(name=f"{initiator.name} gave", value=", ".join(items), inline=False)
+                    
+                    if responder_cards or trade["responder_pokedollars"] or trade["responder_sleeves"]:
+                        items = []
+                        if responder_cards:
+                            items.append(f"{len(responder_cards)} card(s)")
+                        if trade["responder_pokedollars"]:
+                            items.append(f"{trade['responder_pokedollars']} PD")
+                        if trade["responder_sleeves"]:
+                            items.append(f"{trade['responder_sleeves']} sleeve(s)")
+                        embed.add_field(name=f"{responder.name} gave", value=", ".join(items), inline=False)
+                    
+                    await ctx.send(embed=embed)
+                    
+                    # Clean up
+                    if trade_id in bot.active_trades:
+                        del bot.active_trades[trade_id]
+                else:
+                    # Trade not completed yet, waiting for other player
+                    await ctx.send("✅ You have confirmed the trade. Waiting for the other player to confirm...")
+                
+            except TradeNotFoundError:
+                await ctx.send("Trade not found.")
+            except TradeExpiredError:
+                await ctx.send("This trade has expired.")
+            except ValueError as e:
+                await ctx.send(str(e))
+            except Exception as e:
+                await ctx.send(f"Error: {str(e)}")
+            return
+        
+        # Case 3: p!t with no args - view current trade
         if action == "view":
             user_trade = None
             for trade_id, trade_info in bot.active_trades.items():
@@ -1010,53 +1159,19 @@ def create_bot(
             
             trade_id, trade = user_trade
             
-            # Build trade status embed
-            initiator = await bot.fetch_user(trade["initiator_id"])
-            responder = await bot.fetch_user(trade["responder_id"])
-            
-            embed = discord.Embed(
-                title="Trade Status",
-                color=discord.Color.blue(),
-            )
-            
-            # Initiator's items
-            initiator_items = []
-            initiator_cards = json.loads(trade["initiator_cards_json"])
-            if initiator_cards:
-                initiator_items.append(f"{len(initiator_cards)} card(s)")
-            if trade["initiator_pokedollars"]:
-                initiator_items.append(f"{trade['initiator_pokedollars']} PD")
-            if trade["initiator_sleeves"]:
-                initiator_items.append(f"{trade['initiator_sleeves']} sleeve(s)")
-            
-            if initiator_items:
-                embed.add_field(name=f"🔵 {initiator.name} (Initiator) offers", value=", ".join(initiator_items), inline=False)
-            else:
-                embed.add_field(name=f"🔵 {initiator.name} (Initiator) offers", value="*(nothing yet)*", inline=False)
-            
-            # Responder's items
-            responder_items = []
-            responder_cards = json.loads(trade["responder_cards_json"])
-            if responder_cards:
-                responder_items.append(f"{len(responder_cards)} card(s)")
-            if trade["responder_pokedollars"]:
-                responder_items.append(f"{trade['responder_pokedollars']} PD")
-            if trade["responder_sleeves"]:
-                responder_items.append(f"{trade['responder_sleeves']} sleeve(s)")
-            
-            if responder_items:
-                embed.add_field(name=f"🔴 {responder.name} (Responder) offers", value=", ".join(responder_items), inline=False)
-            else:
-                embed.add_field(name=f"🔴 {responder.name} (Responder) offers", value="*(nothing yet)*", inline=False)
-            
-            status_text = "✅ Accepted" if trade["responder_accepted"] else "⏳ Waiting for acceptance"
-            embed.add_field(name="Status", value=status_text, inline=False)
+            # Build trade status embed using helper
+            embed = await build_trade_status_embed(trade, bot)
             embed.set_footer(text=f"Trade ID: {trade_id} | Use p!ta to add items, p!t c to confirm, p!t x to cancel")
             
-            await ctx.send(embed=embed)
+            message = await ctx.send(embed=embed)
+            
+            # Store the message ID for future updates
+            if trade_id in bot.active_trades:
+                bot.active_trades[trade_id]["status_message_id"] = message.id
+            
             return
         
-        # Case 3: p!t <user> - initiate trade
+        # Case 4: p!t <user> - initiate trade
         if action == "initiate":
             user = target_user
             
@@ -1088,7 +1203,7 @@ def create_bot(
                 value=(
                     "1. Responder clicks Accept\n"
                     "2. Both players use `p!ta <items>` to add items (in this channel)\n"
-                    "3. Use `p!t c` to confirm and complete\n"
+                    "3. Both use `p!t c` to confirm\n"
                     "4. Use `p!t` to view current trade status\n"
                     "5. Use `p!t x` to cancel"
                 ),
@@ -1106,7 +1221,7 @@ def create_bot(
 
     @bot.command(name="tc", aliases=["tconf", "trade_confirm", "confirm"])
     async def trade_confirm(ctx: commands.Context) -> None:
-        """Confirm an active trade."""
+        """Confirm an active trade. Both players must confirm for the trade to complete."""
         if not hasattr(bot, "active_trades"):
             await ctx.send("No active trades found.")
             return
@@ -1132,43 +1247,50 @@ def create_bot(
         try:
             store.confirm_trade(trade_id, ctx.author.id)
             
-            initiator = await bot.fetch_user(trade["initiator_id"])
-            responder = await bot.fetch_user(trade["responder_id"])
+            # Refresh trade to check if completed
+            trade = store.get_trade(trade_id)
             
-            embed = discord.Embed(
-                title="Trade Completed!",
-                description="The trade has been successfully completed.",
-                color=discord.Color.green(),
-            )
-            
-            initiator_cards = json.loads(trade["initiator_cards_json"])
-            responder_cards = json.loads(trade["responder_cards_json"])
-            
-            if initiator_cards or trade["initiator_pokedollars"] or trade["initiator_sleeves"]:
-                items = []
-                if initiator_cards:
-                    items.append(f"{len(initiator_cards)} card(s)")
-                if trade["initiator_pokedollars"]:
-                    items.append(f"{trade['initiator_pokedollars']} PD")
-                if trade["initiator_sleeves"]:
-                    items.append(f"{trade['initiator_sleeves']} sleeve(s)")
-                embed.add_field(name=f"{initiator.name} gave", value=", ".join(items), inline=False)
-            
-            if responder_cards or trade["responder_pokedollars"] or trade["responder_sleeves"]:
-                items = []
-                if responder_cards:
-                    items.append(f"{len(responder_cards)} card(s)")
-                if trade["responder_pokedollars"]:
-                    items.append(f"{trade['responder_pokedollars']} PD")
-                if trade["responder_sleeves"]:
-                    items.append(f"{trade['responder_sleeves']} sleeve(s)")
-                embed.add_field(name=f"{responder.name} gave", value=", ".join(items), inline=False)
-            
-            await ctx.send(embed=embed)
-            
-            # Clean up
-            if trade_id in bot.active_trades:
-                del bot.active_trades[trade_id]
+            if trade["status"] == "completed":
+                initiator = await bot.fetch_user(trade["initiator_id"])
+                responder = await bot.fetch_user(trade["responder_id"])
+                
+                embed = discord.Embed(
+                    title="Trade Completed!",
+                    description="The trade has been successfully completed.",
+                    color=discord.Color.green(),
+                )
+                
+                initiator_cards = json.loads(trade["initiator_cards_json"])
+                responder_cards = json.loads(trade["responder_cards_json"])
+                
+                if initiator_cards or trade["initiator_pokedollars"] or trade["initiator_sleeves"]:
+                    items = []
+                    if initiator_cards:
+                        items.append(f"{len(initiator_cards)} card(s)")
+                    if trade["initiator_pokedollars"]:
+                        items.append(f"{trade['initiator_pokedollars']} PD")
+                    if trade["initiator_sleeves"]:
+                        items.append(f"{trade['initiator_sleeves']} sleeve(s)")
+                    embed.add_field(name=f"{initiator.name} gave", value=", ".join(items), inline=False)
+                
+                if responder_cards or trade["responder_pokedollars"] or trade["responder_sleeves"]:
+                    items = []
+                    if responder_cards:
+                        items.append(f"{len(responder_cards)} card(s)")
+                    if trade["responder_pokedollars"]:
+                        items.append(f"{trade['responder_pokedollars']} PD")
+                    if trade["responder_sleeves"]:
+                        items.append(f"{trade['responder_sleeves']} sleeve(s)")
+                    embed.add_field(name=f"{responder.name} gave", value=", ".join(items), inline=False)
+                
+                await ctx.send(embed=embed)
+                
+                # Clean up
+                if trade_id in bot.active_trades:
+                    del bot.active_trades[trade_id]
+            else:
+                # Trade not completed yet, waiting for other player
+                await ctx.send("✅ You have confirmed the trade. Waiting for the other player to confirm...")
             
         except TradeNotFoundError:
             await ctx.send("Trade not found.")
