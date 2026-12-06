@@ -931,36 +931,49 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="t", aliases=["trade"])
-    async def trade(ctx: commands.Context, *args) -> None:
+    async def trade(ctx: commands.Context, user: discord.User = None, action: str = None) -> None:
         """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel."""
         if not hasattr(bot, "active_trades"):
             bot.active_trades = {}
         
-        # Parse arguments
-        action = None
-        target_user = None
-        
-        if len(args) == 0:
-            # p!t with no args - view current trade
-            action = "view"
-        elif len(args) == 1:
-            if args[0].lower() == "x":
-                # p!t x - cancel trade
-                action = "cancel"
-            else:
-                # p!t <user> - try to get the user
-                try:
-                    target_user = await commands.UserConverter().convert(ctx, args[0])
-                    action = "initiate"
-                except commands.BadArgument:
-                    await ctx.send("Invalid user. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
-                    return
-        else:
-            await ctx.send("Invalid usage. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+        # Case 1: p!t x - cancel trade
+        if user is not None and str(user).lower() == "x":
+            user_trade = None
+            trade_id_to_cancel = None
+            for trade_id, trade_info in bot.active_trades.items():
+                if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                    try:
+                        trade = store.get_trade(trade_id)
+                        if trade and trade["status"] == "pending":
+                            user_trade = (trade_id, trade)
+                            trade_id_to_cancel = trade_id
+                            break
+                    except:
+                        pass
+            
+            if not user_trade:
+                await ctx.send("You don't have an active trade to cancel.")
+                return
+            
+            trade_id, trade = user_trade
+            
+            try:
+                store.decline_trade(trade_id, ctx.author.id)
+                embed = discord.Embed(
+                    title="Trade Cancelled",
+                    description="The trade has been cancelled.",
+                    color=discord.Color.red(),
+                )
+                await ctx.send(embed=embed)
+                
+                if trade_id_to_cancel in bot.active_trades:
+                    del bot.active_trades[trade_id_to_cancel]
+            except Exception as e:
+                await ctx.send(f"Error cancelling trade: {str(e)}")
             return
         
-        # Handle view trade (p!t with no args)
-        if action == "view":
+        # Case 2: p!t with no args - view current trade
+        if user is None:
             user_trade = None
             for trade_id, trade_info in bot.active_trades.items():
                 if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
@@ -1024,46 +1037,8 @@ def create_bot(
             await ctx.send(embed=embed)
             return
         
-        # Handle cancel trade (p!t x)
-        if action == "cancel":
-            user_trade = None
-            trade_id_to_cancel = None
-            for trade_id, trade_info in bot.active_trades.items():
-                if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
-                    try:
-                        trade = store.get_trade(trade_id)
-                        if trade and trade["status"] == "pending":
-                            user_trade = (trade_id, trade)
-                            trade_id_to_cancel = trade_id
-                            break
-                    except:
-                        pass
-            
-            if not user_trade:
-                await ctx.send("You don't have an active trade to cancel.")
-                return
-            
-            trade_id, trade = user_trade
-            
-            try:
-                store.decline_trade(trade_id, ctx.author.id)
-                embed = discord.Embed(
-                    title="Trade Cancelled",
-                    description="The trade has been cancelled.",
-                    color=discord.Color.red(),
-                )
-                await ctx.send(embed=embed)
-                
-                if trade_id_to_cancel in bot.active_trades:
-                    del bot.active_trades[trade_id_to_cancel]
-            except Exception as e:
-                await ctx.send(f"Error cancelling trade: {str(e)}")
-            return
-        
-        # Handle initiate trade (p!t <user>)
-        if action == "initiate":
-            user = target_user
-            
+        # Case 3: p!t <user> - initiate trade
+        if user is not None:
             if user.id == ctx.author.id:
                 await ctx.send("You can't trade with yourself!")
                 return
@@ -1185,7 +1160,7 @@ def create_bot(
 
     @bot.command(name="ta", aliases=["trade_add", "tadd"])
     async def trade_add(ctx: commands.Context, *items) -> None:
-        """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves"""
+        """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves or p!ta 100 pd 2 sleeves"""
         if not hasattr(bot, "active_trades"):
             await ctx.send("No active trades.")
             return
@@ -1208,31 +1183,51 @@ def create_bot(
         
         trade = store.get_trade(user_trade_id)
         
+        # Normalize items: join "5 pd" -> "5pd", "2 sleeves" -> "2sleeves"
+        normalized_items = []
+        i = 0
+        while i < len(items):
+            item = items[i]
+            item_lower = item.lower()
+            
+            # Check if next item is "pd" or "sleeves"
+            if i + 1 < len(items):
+                next_item = items[i + 1].lower()
+                if next_item == "pd":
+                    normalized_items.append(item_lower + "pd")
+                    i += 2
+                    continue
+                elif next_item in ("sleeve", "sleeves"):
+                    normalized_items.append(item_lower + "sleeves")
+                    i += 2
+                    continue
+            
+            normalized_items.append(item_lower)
+            i += 1
+        
         # Parse items
         cards_to_add = []
         pd_to_add = 0
         sleeves_to_add = 0
         
-        for item in items:
-            item_lower = item.lower()
-            
-            if item_lower.endswith("pd"):
+        for item in normalized_items:
+            if item.endswith("pd"):
                 try:
-                    amount = int(item_lower.replace("pd", ""))
+                    amount = int(item.replace("pd", ""))
                     pd_to_add += amount
                 except ValueError:
                     await ctx.send(f"Invalid PD amount: {item}")
                     return
-            elif "sleeve" in item_lower:
+            elif item.endswith("sleeves"):
                 try:
-                    amount = int(item_lower.replace("sleeve", "").replace("s", ""))
+                    amount = int(item.replace("sleeves", "").replace("s", ""))
                     sleeves_to_add += amount
                 except ValueError:
                     await ctx.send(f"Invalid sleeve amount: {item}")
                     return
             else:
                 # Assume it's a card code
-                cards_to_add.append(item_lower)
+                cards_to_add.append(item)
         
         try:
             store.add_to_trade(

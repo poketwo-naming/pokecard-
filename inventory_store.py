@@ -1034,13 +1034,17 @@ class InventoryStore:
             )
 
     def decline_trade(self, trade_id: str, user_id: int) -> None:
-        """Decline a trade request."""
+        """Decline/cancel a trade request. Either party can cancel."""
         trade = self.get_trade(trade_id)
         if not trade:
             raise TradeNotFoundError("Trade not found")
         
-        if user_id != trade["responder_id"]:
-            raise ValueError("Only the responder can decline this trade")
+        # Allow both initiator and responder to cancel
+        is_initiator = user_id == trade["initiator_id"]
+        is_responder = user_id == trade["responder_id"]
+        
+        if not is_initiator and not is_responder:
+            raise ValueError("You are not part of this trade")
         
         with self._connection() as connection:
             connection.execute(
