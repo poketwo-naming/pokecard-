@@ -1368,6 +1368,7 @@ def create_bot(
             return
         
         # Normalize items: join "5 pd" -> "5pd", "2 sleeves" -> "2sleeves"
+        # NOTE: Keep card codes in their original case - card_detail() handles case-insensitive lookup
         normalized_items = []
         i = 0
         while i < len(items):
@@ -1386,7 +1387,8 @@ def create_bot(
                     i += 2
                     continue
             
-            normalized_items.append(item_lower)
+            # Keep original case for card codes
+            normalized_items.append(item)
             i += 1
         
         # Parse items
@@ -1395,22 +1397,23 @@ def create_bot(
         sleeves_to_add = 0
         
         for item in normalized_items:
-            if item.endswith("pd"):
+            item_lower = item.lower()
+            if item_lower.endswith("pd"):
                 try:
-                    amount = int(item.replace("pd", ""))
+                    amount = int(item_lower.replace("pd", ""))
                     pd_to_add += amount
                 except ValueError:
                     await ctx.send(f"Invalid PD amount: {item}")
                     return
-            elif item.endswith("sleeves"):
+            elif item_lower.endswith("sleeves"):
                 try:
-                    amount = int(item.replace("sleeves", "").replace("s", ""))
+                    amount = int(item_lower.replace("sleeves", "").replace("s", ""))
                     sleeves_to_add += amount
                 except ValueError:
                     await ctx.send(f"Invalid sleeve amount: {item}")
                     return
             else:
-                # Assume it's a card code
+                # Keep original case for card codes
                 cards_to_add.append(item)
         
         try:
@@ -1439,6 +1442,49 @@ def create_bot(
             await ctx.send(f"❌ {str(e)}")
         except ValueError as e:
             await ctx.send(f"❌ {str(e)}")
+        except Exception as e:
+            await ctx.send(f"Error: {str(e)}")
+
+    @bot.command(name="tcodes", aliases=["trade_codes"])
+    async def trade_codes(ctx: commands.Context, page: int = 1) -> None:
+        """View your card codes to use in trades. Format: p!tcodes or p!tcodes 2"""
+        try:
+            total, cards = store.inventory_page(ctx.author.id, page)
+            
+            if not cards:
+                await ctx.send("You don't have any cards.")
+                return
+            
+            max_pages = (total + 24) // 25  # 25 cards per page
+            if page > max_pages:
+                await ctx.send(f"Page {page} doesn't exist. Max pages: {max_pages}")
+                return
+            
+            # Create embed with card codes
+            embed = discord.Embed(
+                title=f"Your Card Codes (Page {page}/{max_pages})",
+                description=f"Total cards: {total}",
+                color=discord.Color.blue(),
+            )
+            
+            # Group cards into chunks to avoid field limits
+            card_codes = []
+            for card in cards:
+                card_codes.append(card["card_code"])
+            
+            # Split into chunks of 25
+            chunk_size = 25
+            for i in range(0, len(card_codes), chunk_size):
+                chunk = card_codes[i:i + chunk_size]
+                embed.add_field(
+                    name=f"Codes ({i + 1}-{min(i + chunk_size, len(card_codes))})",
+                    value="\n".join(chunk),
+                    inline=False
+                )
+            
+            embed.set_footer(text="Copy the code and use: p!ta <code>")
+            await ctx.send(embed=embed)
+            
         except Exception as e:
             await ctx.send(f"Error: {str(e)}")
 

@@ -6,6 +6,22 @@ The trading feature allows users to trade Pokecards, Pokédollars (PD), and slee
 
 ## Commands
 
+### View Your Card Codes
+
+```
+p!tcodes
+p!tcodes 2
+p!trade_codes
+```
+
+View all your card codes that you can use in trades. Shows up to 25 cards per page.
+
+**Example:**
+```
+p!tcodes
+Bot: Shows all your card codes in an easy-to-copy format
+```
+
 ### Initiating a Trade
 
 ```

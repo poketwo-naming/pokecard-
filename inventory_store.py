@@ -943,7 +943,9 @@ class InventoryStore:
         normalized_card_codes = []
         for card_code in card_codes:
             detail = self.card_detail(card_code)
-            if not detail or detail["owner_id"] != user_id:
+            if not detail:
+                raise ValueError(f"Card {card_code} does not exist")
+            if detail["owner_id"] != user_id:
                 raise ValueError(f"You don't own card {card_code}")
             # Use the actual card code from the database
             normalized_card_codes.append(detail["card_code"])
