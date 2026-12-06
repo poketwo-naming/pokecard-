@@ -931,13 +931,36 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="t", aliases=["trade"])
-    async def trade(ctx: commands.Context, action: str = None, user: discord.User = None) -> None:
+    async def trade(ctx: commands.Context, *args) -> None:
         """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel."""
         if not hasattr(bot, "active_trades"):
             bot.active_trades = {}
         
+        # Parse arguments
+        action = None
+        target_user = None
+        
+        if len(args) == 0:
+            # p!t with no args - view current trade
+            action = "view"
+        elif len(args) == 1:
+            if args[0].lower() == "x":
+                # p!t x - cancel trade
+                action = "cancel"
+            else:
+                # p!t <user> - try to get the user
+                try:
+                    target_user = await commands.UserConverter().convert(ctx, args[0])
+                    action = "initiate"
+                except commands.BadArgument:
+                    await ctx.send("Invalid user. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+                    return
+        else:
+            await ctx.send("Invalid usage. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+            return
+        
         # Handle view trade (p!t with no args)
-        if action is None:
+        if action == "view":
             user_trade = None
             for trade_id, trade_info in bot.active_trades.items():
                 if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
@@ -1002,7 +1025,7 @@ def create_bot(
             return
         
         # Handle cancel trade (p!t x)
-        if action.lower() == "x":
+        if action == "cancel":
             user_trade = None
             trade_id_to_cancel = None
             for trade_id, trade_info in bot.active_trades.items():
@@ -1038,53 +1061,52 @@ def create_bot(
             return
         
         # Handle initiate trade (p!t <user>)
-        if user is None:
-            await ctx.send("Invalid usage. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
-            return
-        
-        if user.id == ctx.author.id:
-            await ctx.send("You can't trade with yourself!")
-            return
-        
-        if user.bot:
-            await ctx.send("You can't trade with bots!")
-            return
-        
-        trade_id = store.create_trade(ctx.author.id, user.id)
-        
-        # Store trade state
-        bot.active_trades[trade_id] = {
-            "initiator_id": ctx.author.id,
-            "responder_id": user.id,
-            "channel_id": ctx.channel.id,
-            "message_id": None,
-        }
-        
-        embed = discord.Embed(
-            title="Trade Request",
-            description=f"{ctx.author.mention} wants to trade with {user.mention}!",
-            color=discord.Color.blue(),
-        )
-        embed.add_field(
-            name="How to trade",
-            value=(
-                "1. Responder clicks Accept\n"
-                "2. Both players use `p!ta <items>` to add items (in this channel)\n"
-                "3. Use `p!t c` to confirm and complete\n"
-                "4. Use `p!t` to view current trade status\n"
-                "5. Use `p!t x` to cancel"
-            ),
-            inline=False,
-        )
-        embed.add_field(name="Initiator", value=ctx.author.mention, inline=True)
-        embed.add_field(name="Responder", value=user.mention, inline=True)
-        embed.set_footer(text=f"Trade ID: {trade_id}")
-        
-        view = TradeActionView(store, trade_id, user.id)
-        message = await ctx.send(embed=embed, view=view)
-        
-        # Store message ID
-        bot.active_trades[trade_id]["message_id"] = message.id
+        if action == "initiate":
+            user = target_user
+            
+            if user.id == ctx.author.id:
+                await ctx.send("You can't trade with yourself!")
+                return
+            
+            if user.bot:
+                await ctx.send("You can't trade with bots!")
+                return
+            
+            trade_id = store.create_trade(ctx.author.id, user.id)
+            
+            # Store trade state
+            bot.active_trades[trade_id] = {
+                "initiator_id": ctx.author.id,
+                "responder_id": user.id,
+                "channel_id": ctx.channel.id,
+                "message_id": None,
+            }
+            
+            embed = discord.Embed(
+                title="Trade Request",
+                description=f"{ctx.author.mention} wants to trade with {user.mention}!",
+                color=discord.Color.blue(),
+            )
+            embed.add_field(
+                name="How to trade",
+                value=(
+                    "1. Responder clicks Accept\n"
+                    "2. Both players use `p!ta <items>` to add items (in this channel)\n"
+                    "3. Use `p!t c` to confirm and complete\n"
+                    "4. Use `p!t` to view current trade status\n"
+                    "5. Use `p!t x` to cancel"
+                ),
+                inline=False,
+            )
+            embed.add_field(name="Initiator", value=ctx.author.mention, inline=True)
+            embed.add_field(name="Responder", value=user.mention, inline=True)
+            embed.set_footer(text=f"Trade ID: {trade_id}")
+            
+            view = TradeActionView(store, trade_id, user.id)
+            message = await ctx.send(embed=embed, view=view)
+            
+            # Store message ID
+            bot.active_trades[trade_id]["message_id"] = message.id
 
     @bot.command(name="tc", aliases=["tconf", "trade_confirm", "confirm"])
     async def trade_confirm(ctx: commands.Context) -> None:
