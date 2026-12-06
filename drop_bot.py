@@ -75,6 +75,54 @@ def search_wishlist_cards(
     )
 
 
+class InventoryPaginationView(discord.ui.View):
+    def __init__(self, owner_id: int, store: InventoryStore, page: int, total_pages: int):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.store = store
+        self.page = page
+        self.total_pages = total_pages
+        self.prev_button = discord.ui.Button(
+            label="← Previous", style=discord.ButtonStyle.secondary, disabled=page <= 1
+        )
+        self.next_button = discord.ui.Button(
+            label="Next →", style=discord.ButtonStyle.secondary, disabled=page >= total_pages
+        )
+        self.prev_button.callback = self.prev_page
+        self.next_button.callback = self.next_page
+        self.add_item(self.prev_button)
+        self.add_item(self.next_button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who ran this command can use these controls.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def prev_page(self, interaction: discord.Interaction) -> None:
+        self.page -= 1
+        total, cards = self.store.inventory_page(self.owner_id, self.page)
+        self.prev_button.disabled = self.page <= 1
+        self.next_button.disabled = self.page >= self.total_pages
+        await interaction.response.edit_message(
+            embed=create_inventory_embed(cards, self.page, self.total_pages, total),
+            view=self
+        )
+
+    async def next_page(self, interaction: discord.Interaction) -> None:
+        self.page += 1
+        total, cards = self.store.inventory_page(self.owner_id, self.page)
+        self.prev_button.disabled = self.page <= 1
+        self.next_button.disabled = self.page >= self.total_pages
+        await interaction.response.edit_message(
+            embed=create_inventory_embed(cards, self.page, self.total_pages, total),
+            view=self
+        )
+
+
 class WishlistView(discord.ui.View):
     def __init__(self, owner_id: int, store: InventoryStore):
         super().__init__(timeout=180)
@@ -538,8 +586,10 @@ def create_bot(
             )
             return
 
+        view = InventoryPaginationView(ctx.author.id, store, page, total_pages)
         await ctx.send(
-            embed=create_inventory_embed(cards, page, total_pages, total)
+            embed=create_inventory_embed(cards, page, total_pages, total),
+            view=view
         )
 
     @bot.group(name="wishlist", invoke_without_command=True)
