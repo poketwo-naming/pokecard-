@@ -26,6 +26,7 @@ class DropImageTests(unittest.TestCase):
         responses = []
         for color in colors:
             response = Mock()
+            response.status_code = 200
             response.content = image_bytes(color)
             responses.append(response)
         get.side_effect = responses
@@ -41,6 +42,35 @@ class DropImageTests(unittest.TestCase):
                 x = PADDING + index * (CARD_SIZE[0] + GAP) + CARD_SIZE[0] // 2
                 y = PADDING + CARD_SIZE[1] // 2
                 self.assertEqual(image.getpixel((x, y)), color)
+        self.assertEqual(get.call_count, 3)
+
+    @patch("drop_image.requests.get")
+    def test_uses_placeholder_for_missing_images(self, get):
+        # First card: 200 OK, Second card: 404 Not Found, Third card: 200 OK
+        response1 = Mock()
+        response1.status_code = 200
+        response1.content = image_bytes((200, 20, 20))
+        
+        response2 = Mock()
+        response2.status_code = 404
+        
+        response3 = Mock()
+        response3.status_code = 200
+        response3.content = image_bytes((20, 20, 200))
+        
+        get.side_effect = [response1, response2, response3]
+
+        result = create_drop_image(
+            [
+                {"name": "card1", "image_url": "https://cards/1.png"},
+                {"name": "card2", "image_url": "https://cards/2.png"},
+                {"name": "card3", "image_url": "https://cards/3.png"},
+            ]
+        )
+
+        with Image.open(result) as image:
+            expected_width = PADDING * 2 + CARD_SIZE[0] * 3 + GAP * 2
+            self.assertEqual(image.size, (expected_width, PADDING * 2 + CARD_SIZE[1]))
         self.assertEqual(get.call_count, 3)
 
     def test_requires_exactly_three_cards(self):
