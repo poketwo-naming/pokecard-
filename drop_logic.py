@@ -13,12 +13,50 @@ RARITY_WEIGHTS = {
     "rainbow": 0.6,
     "full_art_rare": 0.3,
     "gold": 0.1,
+    "shiny": 0.02,
 }
+
+# Approximate release year per set-ID era, used when a set has no release_date.
+ERA_YEARS = (
+    ("base", 1999), ("gym", 2000), ("neo", 2000), ("ecard", 2002), ("ex", 2004),
+    ("dp", 2008), ("pl", 2009), ("hgss", 2010), ("bw", 2012), ("xy", 2015),
+    ("sm", 2018), ("swsh", 2021), ("sv", 2024), ("me", 2026),
+)
+AGE_DECAY_PER_YEAR = 0.85
+MIN_AGE_WEIGHT = 0.002
+SHINY_WEIGHT = 0.02
+CURRENT_YEAR = 2026
+
+
+def set_age_weight(card_set: Mapping[str, Any]) -> float:
+    """Older sets are exponentially rarer to drop."""
+    year = None
+    release = str(card_set.get("release_date") or "")
+    if re.match(r"\d{4}", release):
+        year = int(release[:4])
+    else:
+        slug = str(card_set.get("slug") or "").casefold()
+        for prefix, era_year in sorted(ERA_YEARS, key=lambda e: -len(e[0])):
+            if slug.startswith(prefix):
+                year = era_year
+                break
+    if year is None:
+        return 1.0
+    age = max(0, CURRENT_YEAR - year)
+    return max(MIN_AGE_WEIGHT, AGE_DECAY_PER_YEAR**age)
+
+
+def is_shiny(card: Mapping[str, Any]) -> bool:
+    text = f"{card.get('rarity') or ''} {card.get('name') or ''}".casefold()
+    return bool(re.search(r"shiny|shining|radiant|amazing", text))
 
 
 def drop_rarity(card: Mapping[str, Any]) -> str:
     rarity = str(card.get("rarity") or "").casefold().replace("_", " ")
     name = str(card.get("name") or "").casefold()
+
+    if is_shiny(card):
+        return "shiny"
 
     if "gold" in rarity or "hyper rare" in rarity:
         return "gold"
@@ -106,7 +144,7 @@ def weighted_cards(
     cards: Sequence[Mapping[str, Any]], count: int, generator: random.Random,
     wishlist_counts: Mapping[str, int] | None,
 ) -> list[Mapping[str, Any]]:
-    if not wishlist_counts:
+    if not wishlist_counts and not any(is_shiny(card) for card in cards):
         if len(cards) >= count:
             return generator.sample(cards, count)
         return generator.choices(cards, k=count)
@@ -116,7 +154,8 @@ def weighted_cards(
         if not available:
             available = list(cards)
         weights = [
-            1 / (1 + wishlist_counts.get(str(card.get("id")), 0))
+            (SHINY_WEIGHT if is_shiny(card) else 1)
+            / (1 + (wishlist_counts or {}).get(str(card.get("id")), 0))
             for card in available
         ]
         index = generator.choices(range(len(available)), weights=weights, k=1)[0]
@@ -139,6 +178,13 @@ def draw_mixed_drop(
         for card in card_set["cards"]:
             pools[drop_rarity(card)].append((set_index, card))
 
+    set_weights = [set_age_weight(card_set) for card_set in sets]
+
+    def candidate_weight(set_index: int, card: Mapping[str, Any]) -> float:
+        return set_weights[set_index] / (
+            1 + (wishlist_counts or {}).get(str(card.get("id")), 0)
+        )
+
     drop: list[Mapping[str, Any]] = []
     selected: list[tuple[int, Mapping[str, Any]]] = []
     used_sets: set[int] = set()
@@ -160,22 +206,15 @@ def draw_mixed_drop(
         for name in rarities:
             candidates = available[name]
             mean_weight = sum(
-                1 / (1 + (wishlist_counts or {}).get(str(card.get("id")), 0))
-                for _, card in candidates
+                candidate_weight(index, card) for index, card in candidates
             ) / len(candidates)
             rarity_weights.append(RARITY_WEIGHTS[name] * mean_weight)
         rarity = generator.choices(
             rarities, weights=rarity_weights, k=1
         )[0]
         candidates = available[rarity]
-        if wishlist_counts:
-            weights = [
-                1 / (1 + wishlist_counts.get(str(card.get("id")), 0))
-                for _, card in candidates
-            ]
-            set_index, card = generator.choices(candidates, weights=weights, k=1)[0]
-        else:
-            set_index, card = generator.choice(candidates)
+        weights = [candidate_weight(index, card) for index, card in candidates]
+        set_index, card = generator.choices(candidates, weights=weights, k=1)[0]
         used_sets.add(set_index)
         selected.append((set_index, card))
         drop.append(card)

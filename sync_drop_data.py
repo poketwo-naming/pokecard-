@@ -376,6 +376,7 @@ def build_drop_data(
             {
                 "slug": set_id,
                 "name": api_set["name"],
+                "release_date": api_set.get("releaseDate"),
                 "cards": [],
             },
         )
