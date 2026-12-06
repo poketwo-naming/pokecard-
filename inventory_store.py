@@ -41,6 +41,18 @@ class WishlistDuplicateError(Exception):
     pass
 
 
+class TradeNotFoundError(Exception):
+    pass
+
+
+class TradeExpiredError(Exception):
+    pass
+
+
+class InsufficientItemsError(Exception):
+    pass
+
+
 class InventoryStore:
     def __init__(self, path: Path):
         self.path = path
@@ -146,6 +158,23 @@ class InventoryStore:
                     has_sleeve INTEGER NOT NULL DEFAULT 0,
                     preserved_freshness INTEGER NOT NULL DEFAULT 5
                 );
+                CREATE TABLE IF NOT EXISTS trades (
+                    trade_id TEXT PRIMARY KEY,
+                    initiator_id INTEGER NOT NULL,
+                    responder_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    initiator_cards_json TEXT NOT NULL DEFAULT '[]',
+                    initiator_pokedollars INTEGER NOT NULL DEFAULT 0,
+                    initiator_sleeves INTEGER NOT NULL DEFAULT 0,
+                    responder_cards_json TEXT NOT NULL DEFAULT '[]',
+                    responder_pokedollars INTEGER NOT NULL DEFAULT 0,
+                    responder_sleeves INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    responder_accepted INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS trades_responder_idx
+                    ON trades(responder_id, status, expires_at);
                 """
             )
             
@@ -800,3 +829,250 @@ class InventoryStore:
                 (action,),
             )
             return result.rowcount
+
+    def create_trade(self, initiator_id: int, responder_id: int, now: int = None) -> str:
+        """Create a new trade request. Returns trade_id."""
+        if now is None:
+            now = int(time.time())
+        
+        trade_id = str(uuid.uuid4())
+        expires_at = now + 3600  # Trade expires in 1 hour
+        
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO trades 
+                (trade_id, initiator_id, responder_id, status, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (trade_id, initiator_id, responder_id, "pending", now, expires_at),
+            )
+        
+        return trade_id
+
+    def get_trade(self, trade_id: str) -> dict[str, Any] | None:
+        """Get a trade by ID."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM trades WHERE trade_id = ?",
+                (trade_id,),
+            ).fetchone()
+            if not row:
+                return None
+            return dict(row)
+
+    def add_to_trade(
+        self, 
+        trade_id: str, 
+        user_id: int, 
+        card_codes: list[str] = None, 
+        pokedollars: int = 0, 
+        sleeves: int = 0,
+        now: int = None
+    ) -> None:
+        """Add items to a trade (for initiator or responder)."""
+        if now is None:
+            now = int(time.time())
+        
+        if card_codes is None:
+            card_codes = []
+        
+        trade = self.get_trade(trade_id)
+        if not trade:
+            raise TradeNotFoundError("Trade not found")
+        
+        if now > trade["expires_at"]:
+            raise TradeExpiredError("Trade has expired")
+        
+        # Determine if user is initiator or responder
+        is_initiator = user_id == trade["initiator_id"]
+        is_responder = user_id == trade["responder_id"]
+        
+        if not is_initiator and not is_responder:
+            raise ValueError("You are not part of this trade")
+        
+        # Verify user has the items
+        user_items = self.get_user_items(user_id)
+        
+        if pokedollars > 0:
+            if user_items["pokedollars"] < pokedollars:
+                raise InsufficientItemsError(
+                    f"You need {pokedollars} PD but only have {user_items['pokedollars']} PD"
+                )
+        
+        if sleeves > 0:
+            if user_items["sleeves"] < sleeves:
+                raise InsufficientItemsError(
+                    f"You need {sleeves} sleeves but only have {user_items['sleeves']} sleeves"
+                )
+        
+        # Verify user owns the cards
+        for card_code in card_codes:
+            detail = self.card_detail(card_code)
+            if not detail or detail["owner_id"] != user_id:
+                raise ValueError(f"You don't own card {card_code}")
+        
+        # Update trade
+        with self._connection() as connection:
+            if is_initiator:
+                connection.execute(
+                    """
+                    UPDATE trades 
+                    SET initiator_cards_json = ?, 
+                        initiator_pokedollars = ?, 
+                        initiator_sleeves = ?
+                    WHERE trade_id = ?
+                    """,
+                    (json.dumps(card_codes), pokedollars, sleeves, trade_id),
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE trades 
+                    SET responder_cards_json = ?, 
+                        responder_pokedollars = ?, 
+                        responder_sleeves = ?
+                    WHERE trade_id = ?
+                    """,
+                    (json.dumps(card_codes), pokedollars, sleeves, trade_id),
+                )
+
+    def accept_trade(self, trade_id: str, user_id: int) -> None:
+        """Accept a trade request."""
+        trade = self.get_trade(trade_id)
+        if not trade:
+            raise TradeNotFoundError("Trade not found")
+        
+        if user_id != trade["responder_id"]:
+            raise ValueError("Only the responder can accept this trade")
+        
+        if int(time.time()) > trade["expires_at"]:
+            raise TradeExpiredError("Trade has expired")
+        
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE trades SET responder_accepted = 1 WHERE trade_id = ?",
+                (trade_id,),
+            )
+
+    def confirm_trade(self, trade_id: str, user_id: int) -> None:
+        """Confirm and complete a trade."""
+        trade = self.get_trade(trade_id)
+        if not trade:
+            raise TradeNotFoundError("Trade not found")
+        
+        if user_id not in (trade["initiator_id"], trade["responder_id"]):
+            raise ValueError("You are not part of this trade")
+        
+        if int(time.time()) > trade["expires_at"]:
+            raise TradeExpiredError("Trade has expired")
+        
+        if not trade["responder_accepted"]:
+            raise ValueError("Responder has not accepted the trade yet")
+        
+        initiator_id = trade["initiator_id"]
+        responder_id = trade["responder_id"]
+        
+        # Parse trade items
+        initiator_cards = json.loads(trade["initiator_cards_json"])
+        responder_cards = json.loads(trade["responder_cards_json"])
+        
+        # Get user items outside the transaction
+        initiator_items = self.get_user_items(initiator_id)
+        responder_items = self.get_user_items(responder_id)
+        
+        new_initiator_pd = initiator_items["pokedollars"] - trade["initiator_pokedollars"] + trade["responder_pokedollars"]
+        new_responder_pd = responder_items["pokedollars"] - trade["responder_pokedollars"] + trade["initiator_pokedollars"]
+        
+        new_initiator_sleeves = initiator_items["sleeves"] - trade["initiator_sleeves"] + trade["responder_sleeves"]
+        new_responder_sleeves = responder_items["sleeves"] - trade["responder_sleeves"] + trade["initiator_sleeves"]
+        
+        with self._connection() as connection:
+            # Transfer initiator's items to responder
+            for card_code in initiator_cards:
+                connection.execute(
+                    "UPDATE inventory SET owner_id = ? WHERE card_code = ?",
+                    (responder_id, card_code),
+                )
+            
+            # Transfer responder's items to initiator
+            for card_code in responder_cards:
+                connection.execute(
+                    "UPDATE inventory SET owner_id = ? WHERE card_code = ?",
+                    (initiator_id, card_code),
+                )
+            
+            # Transfer PD and sleeves
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars, sleeves, last_daily, daily_streak)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    pokedollars = excluded.pokedollars,
+                    sleeves = excluded.sleeves
+                """,
+                (initiator_id, new_initiator_pd, new_initiator_sleeves, 
+                 initiator_items["last_daily"], initiator_items["daily_streak"]),
+            )
+            
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars, sleeves, last_daily, daily_streak)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    pokedollars = excluded.pokedollars,
+                    sleeves = excluded.sleeves
+                """,
+                (responder_id, new_responder_pd, new_responder_sleeves,
+                 responder_items["last_daily"], responder_items["daily_streak"]),
+            )
+            
+            # Mark trade as completed
+            connection.execute(
+                "UPDATE trades SET status = ? WHERE trade_id = ?",
+                ("completed", trade_id),
+            )
+
+    def decline_trade(self, trade_id: str, user_id: int) -> None:
+        """Decline a trade request."""
+        trade = self.get_trade(trade_id)
+        if not trade:
+            raise TradeNotFoundError("Trade not found")
+        
+        if user_id != trade["responder_id"]:
+            raise ValueError("Only the responder can decline this trade")
+        
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE trades SET status = ? WHERE trade_id = ?",
+                ("declined", trade_id),
+            )
+
+    def get_active_trades(self, user_id: int) -> list[dict[str, Any]]:
+        """Get all active trades for a user (waiting for response)."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM trades 
+                WHERE (initiator_id = ? OR responder_id = ?) 
+                AND status = 'pending' 
+                AND expires_at > ?
+                ORDER BY created_at DESC
+                """,
+                (user_id, user_id, int(time.time())),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def cleanup_expired_trades(self) -> int:
+        """Mark expired trades as cancelled. Returns number of trades cleaned up."""
+        with self._connection() as connection:
+            result = connection.execute(
+                """
+                UPDATE trades 
+                SET status = 'cancelled' 
+                WHERE status = 'pending' AND expires_at <= ?
+                """,
+                (int(time.time()),),
+            )
+            return result.rowcount
+

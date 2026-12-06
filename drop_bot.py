@@ -19,7 +19,10 @@ from inventory_store import (
     CardClaimCooldownError,
     ClaimContestClosedError,
     DropExpiredError,
+    InsufficientItemsError,
     InventoryStore,
+    TradeExpiredError,
+    TradeNotFoundError,
     WishlistDuplicateError,
     WishlistFullError,
 )
@@ -32,6 +35,7 @@ INVENTORY_DB_PATH = Path(
     )
 )
 DROP_CLAIM_TIMEOUT_SECONDS = 60
+TRADE_TIMEOUT_SECONDS = 3600
 logger = logging.getLogger(__name__)
 
 
@@ -431,6 +435,55 @@ async def expire_drop_message(
             continue
         store.remove_drop(drop_id)
         return
+
+
+class TradeActionView(discord.ui.View):
+    def __init__(self, store: InventoryStore, trade_id: str, responder_id: int):
+        super().__init__(timeout=TRADE_TIMEOUT_SECONDS)
+        self.store = store
+        self.trade_id = trade_id
+        self.responder_id = responder_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.responder_id:
+            await interaction.response.send_message(
+                "Only the person who was asked can accept or decline this trade.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Accept", style=discord.ButtonStyle.success)
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        try:
+            self.store.accept_trade(self.trade_id, interaction.user.id)
+            embed = discord.Embed(
+                title="Trade Accepted",
+                description="Trade accepted! Both players can now confirm.",
+                color=discord.Color.green(),
+            )
+            await interaction.response.edit_message(embed=embed, view=None)
+        except TradeNotFoundError:
+            await interaction.response.send_message("Trade not found.", ephemeral=True)
+        except TradeExpiredError:
+            await interaction.response.send_message("This trade has expired.", ephemeral=True)
+        except Exception as e:
+            await interaction.response.send_message(f"Error: {str(e)}", ephemeral=True)
+
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
+    async def decline(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        try:
+            self.store.decline_trade(self.trade_id, interaction.user.id)
+            embed = discord.Embed(
+                title="Trade Declined",
+                description="Trade declined.",
+                color=discord.Color.red(),
+            )
+            await interaction.response.edit_message(embed=embed, view=None)
+        except TradeNotFoundError:
+            await interaction.response.send_message("Trade not found.", ephemeral=True)
+        except Exception as e:
+            await interaction.response.send_message(f"Error: {str(e)}", ephemeral=True)
 
 
 def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
@@ -877,7 +930,231 @@ def create_bot(
         embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
         await ctx.send(embed=embed)
 
+    @bot.command(name="t", aliases=["trade"])
+    async def trade(ctx: commands.Context, user: discord.User) -> None:
+        """Initiate a trade with another user."""
+        if user.id == ctx.author.id:
+            await ctx.send("You can't trade with yourself!")
+            return
+        
+        if user.bot:
+            await ctx.send("You can't trade with bots!")
+            return
+        
+        trade_id = store.create_trade(ctx.author.id, user.id)
+        
+        # Store trade state - we'll need this for multi-step interaction
+        if not hasattr(bot, "active_trades"):
+            bot.active_trades = {}
+        bot.active_trades[trade_id] = {
+            "initiator_id": ctx.author.id,
+            "responder_id": user.id,
+            "initiator_items": [],
+            "responder_items": [],
+        }
+        
+        embed = discord.Embed(
+            title="Trade Request",
+            description=f"{ctx.author.mention} wants to trade with you!",
+            color=discord.Color.blue(),
+        )
+        embed.add_field(
+            name="How to trade",
+            value=(
+                "1. Wait for both players to accept\n"
+                "2. Reply with card codes or amounts (e.g., `583` or `500 pd` or `2 sleeves`)\n"
+                "3. Use `p!t c` to confirm the trade"
+            ),
+            inline=False,
+        )
+        embed.set_footer(text=f"Trade ID: {trade_id}")
+        
+        view = TradeActionView(store, trade_id, user.id)
+        message = await user.send(embed=embed, view=view)
+        
+        # Also notify in channel
+        await ctx.send(f"{user.mention}, {ctx.author.mention} wants to trade with you! Check your DMs.")
+
+    @bot.command(name="tc", aliases=["tconf", "trade_confirm", "confirm"])
+    async def trade_confirm(ctx: commands.Context) -> None:
+        """Confirm an active trade."""
+        if not hasattr(bot, "active_trades"):
+            await ctx.send("No active trades found.")
+            return
+        
+        # Find trade involving this user
+        user_trade = None
+        for trade_id, trade_info in bot.active_trades.items():
+            if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                try:
+                    trade = store.get_trade(trade_id)
+                    if trade and trade["status"] == "pending":
+                        user_trade = (trade_id, trade)
+                        break
+                except:
+                    pass
+        
+        if not user_trade:
+            await ctx.send("You don't have any active trades to confirm.")
+            return
+        
+        trade_id, trade = user_trade
+        
+        try:
+            store.confirm_trade(trade_id, ctx.author.id)
+            
+            initiator = await bot.fetch_user(trade["initiator_id"])
+            responder = await bot.fetch_user(trade["responder_id"])
+            
+            embed = discord.Embed(
+                title="Trade Completed!",
+                description="The trade has been successfully completed.",
+                color=discord.Color.green(),
+            )
+            
+            initiator_cards = json.loads(trade["initiator_cards_json"])
+            responder_cards = json.loads(trade["responder_cards_json"])
+            
+            if initiator_cards or trade["initiator_pokedollars"] or trade["initiator_sleeves"]:
+                items = []
+                if initiator_cards:
+                    items.append(f"{len(initiator_cards)} card(s)")
+                if trade["initiator_pokedollars"]:
+                    items.append(f"{trade['initiator_pokedollars']} PD")
+                if trade["initiator_sleeves"]:
+                    items.append(f"{trade['initiator_sleeves']} sleeve(s)")
+                embed.add_field(name=f"{initiator.name} gave", value=", ".join(items), inline=False)
+            
+            if responder_cards or trade["responder_pokedollars"] or trade["responder_sleeves"]:
+                items = []
+                if responder_cards:
+                    items.append(f"{len(responder_cards)} card(s)")
+                if trade["responder_pokedollars"]:
+                    items.append(f"{trade['responder_pokedollars']} PD")
+                if trade["responder_sleeves"]:
+                    items.append(f"{trade['responder_sleeves']} sleeve(s)")
+                embed.add_field(name=f"{responder.name} gave", value=", ".join(items), inline=False)
+            
+            await ctx.send(embed=embed)
+            
+            # Clean up
+            if trade_id in bot.active_trades:
+                del bot.active_trades[trade_id]
+            
+        except TradeNotFoundError:
+            await ctx.send("Trade not found.")
+        except TradeExpiredError:
+            await ctx.send("This trade has expired.")
+        except ValueError as e:
+            await ctx.send(str(e))
+        except Exception as e:
+            await ctx.send(f"Error: {str(e)}")
+
+    @bot.listen("on_message")
+    async def on_trade_message(message: discord.Message) -> None:
+        """Handle trade item input during active trades."""
+        if message.author.bot or message.author == bot.user:
+            return
+        
+        # Skip if not in a DM
+        if not isinstance(message.channel, discord.DMChannel):
+            return
+        
+        # Skip if message starts with command prefix
+        if message.content.startswith("p!"):
+            return
+        
+        if not hasattr(bot, "active_trades"):
+            return
+        
+        # Find trade involving this user
+        user_trade_id = None
+        for trade_id, trade_info in bot.active_trades.items():
+            if message.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                try:
+                    trade = store.get_trade(trade_id)
+                    if trade and trade["status"] == "pending":
+                        user_trade_id = trade_id
+                        break
+                except:
+                    pass
+        
+        if not user_trade_id:
+            return
+        
+        trade = store.get_trade(user_trade_id)
+        is_initiator = message.author.id == trade["initiator_id"]
+        
+        # Parse message content
+        content = message.content.strip().lower()
+        
+        # Determine what's being added
+        cards_to_add = []
+        pd_to_add = 0
+        sleeves_to_add = 0
+        
+        # Check for PD (e.g., "500 pd")
+        if " pd" in content:
+            try:
+                amount = int(content.split()[0])
+                pd_to_add = amount
+                content = content.replace(f"{amount} pd", "").strip()
+            except (ValueError, IndexError):
+                await message.reply("Invalid PD amount. Use format: `500 pd`")
+                return
+        
+        # Check for sleeves (e.g., "2 sleeves")
+        if " sleeve" in content:
+            try:
+                amount = int(content.split()[0])
+                sleeves_to_add = amount
+                content = content.replace(f"{amount} sleeve", "").strip()
+            except (ValueError, IndexError):
+                await message.reply("Invalid sleeve amount. Use format: `2 sleeves`")
+                return
+        
+        # Remaining content should be card codes
+        if content:
+            card_codes = content.split()
+            cards_to_add = card_codes
+        
+        try:
+            store.add_to_trade(
+                user_trade_id,
+                message.author.id,
+                card_codes=cards_to_add,
+                pokedollars=pd_to_add,
+                sleeves=sleeves_to_add,
+            )
+            
+            # Build confirmation message
+            items_added = []
+            if cards_to_add:
+                items_added.append(f"{len(cards_to_add)} card(s)")
+            if pd_to_add:
+                items_added.append(f"{pd_to_add} PD")
+            if sleeves_to_add:
+                items_added.append(f"{sleeves_to_add} sleeve(s)")
+            
+            if items_added:
+                side = "Your side" if is_initiator else "Opponent's side"
+                await message.reply(f"Added {', '.join(items_added)} to the trade!")
+            else:
+                await message.reply("No items to add.")
+        
+        except TradeNotFoundError:
+            await message.reply("Trade not found.")
+        except TradeExpiredError:
+            await message.reply("This trade has expired.")
+        except InsufficientItemsError as e:
+            await message.reply(str(e))
+        except ValueError as e:
+            await message.reply(str(e))
+        except Exception as e:
+            await message.reply(f"Error: {str(e)}")
+
     return bot
+
 
 
 def main() -> None:
