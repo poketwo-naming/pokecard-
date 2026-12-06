@@ -1303,7 +1303,7 @@ def create_bot(
 
     @bot.command(name="ta", aliases=["trade_add", "tadd"])
     async def trade_add(ctx: commands.Context, *items) -> None:
-        """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves or p!ta 100 pd 2 sleeves"""
+        """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves or p!ta all"""
         if not hasattr(bot, "active_trades"):
             await ctx.send("No active trades.")
             return
@@ -1325,6 +1325,47 @@ def create_bot(
             return
         
         trade = store.get_trade(user_trade_id)
+        
+        # Handle "all" - add all cards from inventory
+        if len(items) == 1 and items[0].lower() == "all":
+            user_cards = store.get_all_user_cards(ctx.author.id)
+            
+            if not user_cards:
+                await ctx.send("You don't have any cards in your inventory.")
+                return
+            
+            # Extract card codes
+            cards_to_add = [card["card_code"] for card in user_cards]
+            
+            try:
+                store.add_to_trade(
+                    user_trade_id,
+                    ctx.author.id,
+                    card_codes=cards_to_add,
+                    pokedollars=0,
+                    sleeves=0,
+                )
+                
+                # Fetch updated trade and show full status
+                trade = store.get_trade(user_trade_id)
+                if trade:
+                    embed = await build_trade_status_embed(trade, bot)
+                    embed.set_footer(text=f"Trade ID: {user_trade_id} | Use p!ta to add more items, p!t c to confirm, p!t x to cancel")
+                    await ctx.send(embed=embed)
+                else:
+                    await ctx.send("Error: Could not fetch trade status.")
+            
+            except TradeNotFoundError:
+                await ctx.send("Trade not found.")
+            except TradeExpiredError:
+                await ctx.send("This trade has expired.")
+            except InsufficientItemsError as e:
+                await ctx.send(f"❌ {str(e)}")
+            except ValueError as e:
+                await ctx.send(f"❌ {str(e)}")
+            except Exception as e:
+                await ctx.send(f"Error: {str(e)}")
+            return
         
         # Normalize items: join "5 pd" -> "5pd", "2 sleeves" -> "2sleeves"
         normalized_items = []

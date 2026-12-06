@@ -59,10 +59,12 @@ p!trade_add <items>
 p!tadd <items>
 ```
 
-Add items to your side of the trade. Use this command in the channel.
+Add items to your side of the trade. Use this command in the channel. You can add items multiple times!
 
 **Format:**
-- Card codes: `p!ta 583` or `p!ta 583 456 789`
+- All cards: `p!ta all` - Adds every card from your inventory
+- Single card: `p!ta 583`
+- Multiple cards: `p!ta 583 456 789` - Add multiple cards in one message
 - Pokédollars: `p!ta 500pd` or `p!ta 1000pd`
 - Sleeves: `p!ta 2sleeves` or `p!ta 5sleeves`
 - Combination: `p!ta 583 456 100pd 2sleeves`
@@ -70,15 +72,14 @@ Add items to your side of the trade. Use this command in the channel.
 **Examples:**
 ```
 p!ta 583
+p!ta 583 456 789
+p!ta all
 p!ta 500pd
 p!ta 2sleeves
 p!ta 583 456 100pd
 ```
 
-Each player adds their items separately in the channel. The bot validates that:
-- You own the cards you're offering
-- You have enough PD/sleeves to offer
-- Cards/PD/sleeves aren't already locked in another trade
+Each player can add items as many times as they want. Each time you add items, the trade status embed updates showing all items currently in the trade.
 
 ### Confirming a Trade
 
@@ -238,6 +239,60 @@ Bot: Trade Completed!
 **Result:**
 - User1 now owns card 456, loses 100 PD, gains 50 PD
 - User2 now owns card 583, loses 50 PD, gains 100 PD
+
+## Multiple Additions Example
+
+Users can add items as many times as they want:
+
+```
+User1: p!t @User2
+Bot: Trade Request...
+     [Accept] [Decline]
+
+User2: (clicks Accept)
+
+User1: p!ta 583 456
+Bot: Trade Status
+     🔵 User1 offers: Cards (2): • 583 • 456
+     🔴 User2 offers: *(nothing yet)*
+
+User2: p!ta 100pd 2sleeves
+Bot: Trade Status
+     🔵 User1 offers: Cards (2): • 583 • 456
+     🔴 User2 offers: PD: 100, Sleeves: 2
+
+User1: p!ta 50pd
+Bot: Trade Status
+     🔵 User1 offers: Cards (2): • 583 • 456, PD: 50
+     🔴 User2 offers: PD: 100, Sleeves: 2
+
+User2: p!ta 789
+Bot: Trade Status
+     🔵 User1 offers: Cards (2): • 583 • 456, PD: 50
+     🔴 User2 offers: Cards (1): • 789, PD: 100, Sleeves: 2
+```
+
+## Add All Cards Example
+
+Add your entire inventory with one command:
+
+```
+User1: p!t @User2
+Bot: Trade Request...
+     [Accept] [Decline]
+
+User2: (clicks Accept)
+
+User1: p!ta all
+Bot: Trade Status
+     🔵 User1 offers: Cards (47): • 583 • 456 • 789 ... (all 47 cards listed)
+     🔴 User2 offers: *(nothing yet)*
+
+User2: p!ta all
+Bot: Trade Status
+     🔵 User1 offers: Cards (47): • 583 • 456 • 789 ...
+     🔴 User2 offers: Cards (52): • 999 • 888 • 777 ...
+```
 
 **Cancel instead of confirming:**
 ```

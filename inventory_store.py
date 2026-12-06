@@ -555,6 +555,23 @@ class InventoryStore:
             ).fetchall()
         return total, [dict(row) for row in rows]
 
+    def get_all_user_cards(self, owner_id: int) -> list[dict[str, Any]]:
+        """Get all cards owned by a user."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT i.card_code, i.card_id, i.name, i.set_name, i.image_url,
+                       i.rarity, i.print_number, i.claimed_at,
+                       (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
+                           AS wishlist_count
+                FROM inventory i
+                WHERE i.owner_id = ?
+                ORDER BY i.claimed_at DESC, i.rowid DESC
+                """,
+                (owner_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def card_freshness(self, card_code: str, now: int | None = None) -> int:
         current_time = int(time.time()) if now is None else now
         with self._connection() as connection:
