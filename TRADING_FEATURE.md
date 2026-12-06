@@ -20,6 +20,37 @@ Initiates a trade request with another user in the channel. The responder will s
 p!t @john
 ```
 
+### Viewing Trade Status
+
+```
+p!t
+p!trade
+```
+
+View the current active trade status showing what each player has offered.
+
+**Example output:**
+```
+Trade Status
+Initiator (@john) offers: 1 card(s), 100 PD
+Responder (@jane) offers: 2 card(s), 50 PD
+Status: ✅ Accepted
+```
+
+### Cancelling a Trade
+
+```
+p!t x
+p!trade x
+```
+
+Cancels your active trade. Either player can cancel at any time before confirmation.
+
+**Example:**
+```
+p!t x
+```
+
 ### Adding Items to a Trade
 
 ```
@@ -74,6 +105,8 @@ Confirms the trade. Both players must have accepted for either player to confirm
 - **PD Transfer:** Pokédollars are transferred directly
 - **Sleeve Transfer:** Sleeves are transferred as individual items
 - **Channel-based:** Everything happens in the channel - no DMs required
+- **View Status:** Use `p!t` to see what each player has offered
+- **Cancel Anytime:** Either player can cancel with `p!t x` before confirmation
 
 ## Database Schema
 
@@ -150,33 +183,44 @@ Bot: Trade Request
 
 **User2 clicks Accept button**
 
-**Channel:**
+**View trade status:**
 ```
-User1: p!ta 583
-Bot: Items Added to Trade
-     Added: 1 card(s)
-     Trade ID: abc-def-123
-
-User1: p!ta 100pd
-Bot: Items Added to Trade
-     Added: 100 PD
-     Trade ID: abc-def-123
+User1: p!t
+Bot: Trade Status
+     User1 offers: *(nothing yet)*
+     User2 offers: *(nothing yet)*
+     Status: ✅ Accepted
 ```
 
-**Channel:**
+**Add items:**
 ```
-User2: p!ta 456
+User1: p!ta 583 100pd
 Bot: Items Added to Trade
-     Added: 1 card(s)
+     Added: 1 card(s), 100 PD
      Trade ID: abc-def-123
 
-User2: p!ta 50pd
-Bot: Items Added to Trade
-     Added: 50 PD
-     Trade ID: abc-def-123
+User1: p!t
+Bot: Trade Status
+     User1 offers: 1 card(s), 100 PD
+     User2 offers: *(nothing yet)*
+     Status: ✅ Accepted
 ```
 
-**User1 confirms (in channel):**
+**Other player adds items:**
+```
+User2: p!ta 456 50pd
+Bot: Items Added to Trade
+     Added: 1 card(s), 50 PD
+     Trade ID: abc-def-123
+
+User2: p!t
+Bot: Trade Status
+     User1 offers: 1 card(s), 100 PD
+     User2 offers: 1 card(s), 50 PD
+     Status: ✅ Accepted
+```
+
+**Confirm the trade:**
 ```
 User1: p!t c
 Bot: Trade Completed!
@@ -187,3 +231,10 @@ Bot: Trade Completed!
 **Result:**
 - User1 now owns card 456, loses 100 PD, gains 50 PD
 - User2 now owns card 583, loses 50 PD, gains 100 PD
+
+**Cancel instead of confirming:**
+```
+User1: p!t x
+Bot: Trade Cancelled
+     The trade has been cancelled.
+```

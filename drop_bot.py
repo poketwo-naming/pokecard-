@@ -931,8 +931,117 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="t", aliases=["trade"])
-    async def trade(ctx: commands.Context, user: discord.User) -> None:
-        """Initiate a trade with another user."""
+    async def trade(ctx: commands.Context, action: str = None, user: discord.User = None) -> None:
+        """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel."""
+        if not hasattr(bot, "active_trades"):
+            bot.active_trades = {}
+        
+        # Handle view trade (p!t with no args)
+        if action is None:
+            user_trade = None
+            for trade_id, trade_info in bot.active_trades.items():
+                if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                    try:
+                        trade = store.get_trade(trade_id)
+                        if trade and trade["status"] == "pending":
+                            user_trade = (trade_id, trade)
+                            break
+                    except:
+                        pass
+            
+            if not user_trade:
+                await ctx.send("You don't have an active trade. Use `p!t <user>` to start one.")
+                return
+            
+            trade_id, trade = user_trade
+            
+            # Build trade status embed
+            initiator = await bot.fetch_user(trade["initiator_id"])
+            responder = await bot.fetch_user(trade["responder_id"])
+            
+            embed = discord.Embed(
+                title="Trade Status",
+                color=discord.Color.blue(),
+            )
+            
+            # Initiator's items
+            initiator_items = []
+            initiator_cards = json.loads(trade["initiator_cards_json"])
+            if initiator_cards:
+                initiator_items.append(f"{len(initiator_cards)} card(s)")
+            if trade["initiator_pokedollars"]:
+                initiator_items.append(f"{trade['initiator_pokedollars']} PD")
+            if trade["initiator_sleeves"]:
+                initiator_items.append(f"{trade['initiator_sleeves']} sleeve(s)")
+            
+            if initiator_items:
+                embed.add_field(name=f"{initiator.name} offers", value=", ".join(initiator_items), inline=False)
+            else:
+                embed.add_field(name=f"{initiator.name} offers", value="*(nothing yet)*", inline=False)
+            
+            # Responder's items
+            responder_items = []
+            responder_cards = json.loads(trade["responder_cards_json"])
+            if responder_cards:
+                responder_items.append(f"{len(responder_cards)} card(s)")
+            if trade["responder_pokedollars"]:
+                responder_items.append(f"{trade['responder_pokedollars']} PD")
+            if trade["responder_sleeves"]:
+                responder_items.append(f"{trade['responder_sleeves']} sleeve(s)")
+            
+            if responder_items:
+                embed.add_field(name=f"{responder.name} offers", value=", ".join(responder_items), inline=False)
+            else:
+                embed.add_field(name=f"{responder.name} offers", value="*(nothing yet)*", inline=False)
+            
+            status_text = "✅ Accepted" if trade["responder_accepted"] else "⏳ Waiting for acceptance"
+            embed.add_field(name="Status", value=status_text, inline=False)
+            embed.set_footer(text=f"Trade ID: {trade_id} | Use p!ta to add items, p!t c to confirm, p!t x to cancel")
+            
+            await ctx.send(embed=embed)
+            return
+        
+        # Handle cancel trade (p!t x)
+        if action.lower() == "x":
+            user_trade = None
+            trade_id_to_cancel = None
+            for trade_id, trade_info in bot.active_trades.items():
+                if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+                    try:
+                        trade = store.get_trade(trade_id)
+                        if trade and trade["status"] == "pending":
+                            user_trade = (trade_id, trade)
+                            trade_id_to_cancel = trade_id
+                            break
+                    except:
+                        pass
+            
+            if not user_trade:
+                await ctx.send("You don't have an active trade to cancel.")
+                return
+            
+            trade_id, trade = user_trade
+            
+            try:
+                store.decline_trade(trade_id, ctx.author.id)
+                embed = discord.Embed(
+                    title="Trade Cancelled",
+                    description="The trade has been cancelled.",
+                    color=discord.Color.red(),
+                )
+                await ctx.send(embed=embed)
+                
+                if trade_id_to_cancel in bot.active_trades:
+                    del bot.active_trades[trade_id_to_cancel]
+            except Exception as e:
+                await ctx.send(f"Error cancelling trade: {str(e)}")
+            return
+        
+        # Handle initiate trade (p!t <user>)
+        if user is None:
+            await ctx.send("Invalid usage. Use `p!t <user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+            return
+        
         if user.id == ctx.author.id:
             await ctx.send("You can't trade with yourself!")
             return
@@ -944,8 +1053,6 @@ def create_bot(
         trade_id = store.create_trade(ctx.author.id, user.id)
         
         # Store trade state
-        if not hasattr(bot, "active_trades"):
-            bot.active_trades = {}
         bot.active_trades[trade_id] = {
             "initiator_id": ctx.author.id,
             "responder_id": user.id,
@@ -962,8 +1069,10 @@ def create_bot(
             name="How to trade",
             value=(
                 "1. Responder clicks Accept\n"
-                "2. Both players DM the bot with items (card codes, pd, sleeves)\n"
-                "3. Use `p!t c` to confirm and complete"
+                "2. Both players use `p!ta <items>` to add items (in this channel)\n"
+                "3. Use `p!t c` to confirm and complete\n"
+                "4. Use `p!t` to view current trade status\n"
+                "5. Use `p!t x` to cancel"
             ),
             inline=False,
         )
