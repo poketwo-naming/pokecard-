@@ -7,6 +7,7 @@ from pathlib import Path
 from inventory_store import (
     CardAlreadyClaimedError,
     CardClaimCooldownError,
+    ClaimContestClosedError,
     DropExpiredError,
     InventoryStore,
     WishlistDuplicateError,
@@ -98,6 +99,28 @@ class InventoryStoreTests(unittest.TestCase):
             second_drop, 0, owner_id=42, now=610
         )
         self.assertEqual(next_card["print_number"], 2)
+
+    def test_contest_window_persists_and_can_finish_after_drop_expiry(self):
+        drop = self.store.create_drop(1, cards(), expires_at=103, dropper_id=42)
+        self.assertEqual(self.store.join_claim_contest(drop, 0, 1, now=100), (105, True))
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        self.assertEqual(restarted.join_claim_contest(drop, 0, 2, now=102), (105, True))
+        self.assertEqual(restarted.join_claim_contest(drop, 0, 2, now=102), (105, False))
+        with self.assertRaises(DropExpiredError):
+            restarted.join_claim_contest(drop, 0, 3, now=103)
+        with self.assertRaises(ClaimContestClosedError):
+            restarted.claim_card(drop, 0, 1, now=104, contest=True)
+        card = restarted.claim_card(drop, 0, 2, now=105, contest=True)
+        self.assertEqual(card["name"], "Pikachu")
+        self.assertEqual(restarted.claim_contests(drop), [])
+        self.assertEqual(restarted.inventory_page(2, 1)[0], 1)
+
+    def test_contest_rejects_late_entries_while_drop_is_open(self):
+        drop = self.store.create_drop(1, cards(), expires_at=200, dropper_id=42)
+        self.store.join_claim_contest(drop, 0, 1, now=100)
+        with self.assertRaises(ClaimContestClosedError):
+            self.store.join_claim_contest(drop, 0, 2, now=105)
 
     def test_cooldowns_are_scoped_by_user_and_action(self):
         self.assertEqual(self.store.acquire_cooldown(42, "drop", 1200, now=10.5), 0)

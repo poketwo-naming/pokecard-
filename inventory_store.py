@@ -1,4 +1,5 @@
 import json
+import math
 import sqlite3
 import time
 import uuid
@@ -19,6 +20,10 @@ class DropExpiredError(Exception):
 
 
 class CardAlreadyClaimedError(Exception):
+    pass
+
+
+class ClaimContestClosedError(Exception):
     pass
 
 
@@ -97,6 +102,19 @@ class InventoryStore:
                     owner_id INTEGER NOT NULL,
                     card_code TEXT NOT NULL UNIQUE REFERENCES inventory(card_code),
                     PRIMARY KEY(drop_id, slot)
+                );
+                CREATE TABLE IF NOT EXISTS claim_contests (
+                    drop_id TEXT NOT NULL REFERENCES drop_sessions(drop_id) ON DELETE CASCADE,
+                    slot INTEGER NOT NULL CHECK(slot BETWEEN 0 AND 2),
+                    ends_at REAL NOT NULL,
+                    PRIMARY KEY(drop_id, slot)
+                );
+                CREATE TABLE IF NOT EXISTS claim_contestants (
+                    drop_id TEXT NOT NULL,
+                    slot INTEGER NOT NULL,
+                    owner_id INTEGER NOT NULL,
+                    PRIMARY KEY(drop_id, slot, owner_id),
+                    FOREIGN KEY(drop_id, slot) REFERENCES claim_contests(drop_id, slot) ON DELETE CASCADE
                 );
                 CREATE TABLE IF NOT EXISTS wishlist (
                     owner_id INTEGER NOT NULL,
@@ -234,7 +252,7 @@ class InventoryStore:
             )
             rows = connection.execute(
                 """
-                SELECT drop_id, channel_id, message_id, cards_json, expires_at
+                SELECT drop_id, channel_id, message_id, cards_json, expires_at, dropper_id
                 FROM drop_sessions
                 WHERE message_id IS NOT NULL
                 """,
@@ -252,6 +270,7 @@ class InventoryStore:
                         "message_id": row["message_id"],
                         "cards": json.loads(row["cards_json"]),
                         "expires_at": row["expires_at"],
+                        "dropper_id": row["dropper_id"],
                         "claimed_slots": {claim["slot"] for claim in claimed_slots},
                     }
                 )
@@ -263,6 +282,73 @@ class InventoryStore:
                 "DELETE FROM drop_sessions WHERE drop_id = ?", (drop_id,)
             )
 
+    def join_claim_contest(
+        self, drop_id: str, slot: int, owner_id: int,
+        now: float | None = None,
+    ) -> tuple[float, bool]:
+        if slot not in range(3):
+            raise ValueError("Invalid drop card slot")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current_time = time.time() if now is None else now
+            drop = connection.execute(
+                "SELECT expires_at FROM drop_sessions WHERE drop_id = ?", (drop_id,)
+            ).fetchone()
+            if drop is None or drop["expires_at"] <= current_time:
+                raise DropExpiredError("This drop has expired.")
+            if connection.execute(
+                "SELECT 1 FROM drop_claims WHERE drop_id = ? AND slot = ?",
+                (drop_id, slot),
+            ).fetchone():
+                raise CardAlreadyClaimedError("That card has already been claimed.")
+            cooldown = connection.execute(
+                "SELECT available_at FROM user_cooldowns WHERE owner_id = ? AND action = 'claim'",
+                (owner_id,),
+            ).fetchone()
+            if cooldown and cooldown["available_at"] > current_time:
+                raise CardClaimCooldownError(math.ceil(cooldown["available_at"] - current_time))
+            contest = connection.execute(
+                "SELECT ends_at FROM claim_contests WHERE drop_id = ? AND slot = ?",
+                (drop_id, slot),
+            ).fetchone()
+            if contest:
+                ends_at = contest["ends_at"]
+                if ends_at <= current_time:
+                    raise ClaimContestClosedError("This contest has ended.")
+            else:
+                ends_at = current_time + 5
+                connection.execute(
+                    "INSERT INTO claim_contests(drop_id, slot, ends_at) VALUES (?, ?, ?)",
+                    (drop_id, slot, ends_at),
+                )
+            result = connection.execute(
+                "INSERT OR IGNORE INTO claim_contestants(drop_id, slot, owner_id) VALUES (?, ?, ?)",
+                (drop_id, slot, owner_id),
+            )
+            return ends_at, result.rowcount == 1
+
+    def claim_contests(self, drop_id: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            contests = connection.execute(
+                "SELECT slot, ends_at FROM claim_contests WHERE drop_id = ?", (drop_id,)
+            ).fetchall()
+            return [dict(row) for row in contests]
+
+    def claim_contestants(self, drop_id: str, slot: int) -> list[int]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT owner_id FROM claim_contestants WHERE drop_id = ? AND slot = ?",
+                (drop_id, slot),
+            ).fetchall()
+            return [row["owner_id"] for row in rows]
+
+    def remove_claim_contest(self, drop_id: str, slot: int) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "DELETE FROM claim_contests WHERE drop_id = ? AND slot = ?",
+                (drop_id, slot),
+            )
+
     def claim_card(
         self,
         drop_id: str,
@@ -270,12 +356,13 @@ class InventoryStore:
         owner_id: int,
         now: int | None = None,
         cooldown_seconds: int = 600,
+        contest: bool = False,
     ) -> dict[str, Any]:
         if cooldown_seconds < 0:
             raise ValueError("Cooldown duration cannot be negative")
-        current_time = int(time.time()) if now is None else now
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            current_time = int(time.time()) if now is None else now
             try:
                 drop = connection.execute(
                     """
@@ -284,7 +371,20 @@ class InventoryStore:
                     """,
                     (drop_id,),
                 ).fetchone()
-                if drop is None or drop["expires_at"] <= current_time:
+                if drop is None:
+                    raise DropExpiredError("This drop has expired.")
+                if contest:
+                    entry = connection.execute(
+                        """
+                        SELECT c.ends_at FROM claim_contests c
+                        JOIN claim_contestants p ON p.drop_id = c.drop_id AND p.slot = c.slot
+                        WHERE c.drop_id = ? AND c.slot = ? AND p.owner_id = ?
+                        """,
+                        (drop_id, slot, owner_id),
+                    ).fetchone()
+                    if not entry or entry["ends_at"] > (time.time() if now is None else now):
+                        raise ClaimContestClosedError("This contest is not ready.")
+                elif drop["expires_at"] <= current_time:
                     raise DropExpiredError("This drop has expired.")
 
                 if slot not in range(3):
@@ -372,6 +472,11 @@ class InventoryStore:
                     """,
                     (owner_id, current_time + cooldown_seconds),
                 )
+                if contest:
+                    connection.execute(
+                        "DELETE FROM claim_contests WHERE drop_id = ? AND slot = ?",
+                        (drop_id, slot),
+                    )
                 connection.commit()
             finally:
                 if connection.in_transaction:

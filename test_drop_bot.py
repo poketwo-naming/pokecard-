@@ -1,4 +1,5 @@
 import asyncio
+import math
 import tempfile
 import time
 import unittest
@@ -94,6 +95,155 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_contest_window_finishes_after_drop_expiry(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            expires_at = math.ceil(time.time() + 1)
+            drop_id = store.create_drop(1, cards, expires_at, dropper_id=1)
+            store.set_drop_message(drop_id, 42, expires_at)
+            view = DropClaimView(store, drop_id, cards, expires_at, dropper_id=1)
+            message = Mock()
+            message.edit = AsyncMock()
+            message.channel.send = AsyncMock()
+            started = time.monotonic()
+            for user in (2, 1):
+                interaction = Mock()
+                interaction.user = SimpleNamespace(id=user, mention=f"<@{user}>")
+                interaction.message = message
+                interaction.response.send_message = AsyncMock()
+                await view.claim(interaction, view.buttons[0])
+            expiry = asyncio.create_task(
+                expire_drop_message(store, drop_id, message, expires_at, view.lock, view)
+            )
+            await asyncio.sleep(2.1)
+            self.assertFalse(view.buttons[0].disabled)
+            self.assertFalse(expiry.done())
+            await asyncio.wait_for(expiry, timeout=5)
+            self.assertGreaterEqual(time.monotonic() - started, 4.95)
+            message.channel.send.assert_awaited_once_with("<@1> got the card over <@2>")
+            self.assertEqual(store.inventory_page(1, 1)[0], 1)
+            self.assertEqual(store.pending_drops(), [])
+
+    async def test_restart_resolves_saved_contest_even_after_drop_expiry(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            now = time.time()
+            drop_id = store.create_drop(123, cards, expires_at=int(now) - 1, dropper_id=1)
+            store.set_drop_message(drop_id, 456, expires_at=int(now) - 1)
+            store.join_claim_contest(drop_id, 0, 1, now=now - 10)
+            bot = create_bot([{"name": "Test", "cards": cards}], InventoryStore(store.path))
+            channel = Mock()
+            channel.send = AsyncMock()
+            message = channel.get_partial_message.return_value
+            message.channel = channel
+            message.edit = AsyncMock()
+            try:
+                with patch.object(bot, "get_partial_messageable", return_value=channel):
+                    await bot.on_ready()
+                    await asyncio.sleep(0.05)
+                channel.send.assert_awaited_once_with("<@1> has claimed **Card**.")
+                self.assertEqual(store.inventory_page(1, 1)[0], 1)
+                self.assertEqual(store.pending_drops(), [])
+            finally:
+                await bot.close()
+
+    async def test_contest_claims_after_five_seconds_with_dropper_priority(self):
+        cards = [{"id": str(i), "name": f"Card {i}", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop_id = store.create_drop(1, cards, expires_at=1003, dropper_id=3)
+            view = DropClaimView(store, drop_id, cards, 1003, dropper_id=3)
+            message = Mock()
+            message.edit = AsyncMock()
+            message.channel.send = AsyncMock()
+            interactions = []
+            with patch.object(view, "schedule_contest") as schedule, \
+                 patch("time.time", return_value=1000):
+                for user in (1, 2, 3, 1):
+                    interaction = Mock()
+                    interaction.user = SimpleNamespace(id=user, mention=f"<@{user}>")
+                    interaction.message = message
+                    interaction.response.send_message = AsyncMock()
+                    interactions.append(interaction)
+                    await view.claim(interaction, view.buttons[0])
+                self.assertFalse(view.buttons[0].disabled)
+                self.assertEqual(schedule.call_args.args[1], 1005)
+                self.assertEqual(len(store.claim_contestants(drop_id, 0)), 3)
+                interactions[-1].response.send_message.assert_awaited_once_with(
+                    "You already entered this contest.", ephemeral=True
+                )
+            with patch("time.time", return_value=1005), \
+                 patch("drop_bot.random.SystemRandom") as rng:
+                await view.resolve_contest(0, 1005, message)
+                rng.return_value.shuffle.assert_called_once()
+            self.assertTrue(view.buttons[0].disabled)
+            message.channel.send.assert_awaited_once_with("<@3> fought 2 and took the card")
+            self.assertEqual(store.inventory_page(3, 1)[0], 1)
+
+    async def test_single_and_two_person_contest_messages(self):
+        cards = [{"id": str(i), "name": f"Card {i}", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop_id = store.create_drop(1, cards, expires_at=1100, dropper_id=99)
+            view = DropClaimView(store, drop_id, cards, 1100, dropper_id=99)
+            message = Mock()
+            message.edit = AsyncMock()
+            message.channel.send = AsyncMock()
+            store.join_claim_contest(drop_id, 0, 1, now=1000)
+            store.join_claim_contest(drop_id, 1, 2, now=1000)
+            store.join_claim_contest(drop_id, 1, 3, now=1000)
+            with patch("time.time", return_value=1005), \
+                 patch("drop_bot.random.SystemRandom") as rng:
+                rng.return_value.shuffle.side_effect = lambda entries: entries.reverse()
+                await view.resolve_contest(0, 1005, message)
+                await view.resolve_contest(1, 1005, message)
+            self.assertEqual(
+                [call.args[0] for call in message.channel.send.await_args_list],
+                ["<@1> has claimed **Card 0**.", "<@3> got the card over <@2>"],
+            )
+            self.assertEqual(store.inventory_page(3, 1)[0], 1)
+
+    async def test_claim_cooldown_mentions_user_and_time(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop = store.create_drop(1, cards, expires_at=2000, dropper_id=1)
+            store.claim_card(drop, 0, 1, now=1000)
+            view = DropClaimView(store, drop, cards, 2000, dropper_id=1)
+            interaction = Mock()
+            interaction.user = SimpleNamespace(id=1, mention="<@1>")
+            interaction.response.send_message = AsyncMock()
+            with patch("time.time", return_value=1001):
+                await view.claim(interaction, view.buttons[1])
+            interaction.response.send_message.assert_awaited_once_with(
+                "<@1> is on cooldown 9m 59s."
+            )
+
+    async def test_dropper_who_goes_on_cooldown_after_entering_cannot_win(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop = store.create_drop(1, cards, expires_at=2000, dropper_id=1)
+            store.join_claim_contest(drop, 0, 1, now=1000)
+            store.join_claim_contest(drop, 0, 2, now=1000)
+            store.claim_card(drop, 1, 1, now=1001)
+            view = DropClaimView(store, drop, cards, 2000, dropper_id=1)
+            message = Mock()
+            message.edit = AsyncMock()
+            message.channel.send = AsyncMock()
+            with patch("time.time", return_value=1005):
+                await view.resolve_contest(0, 1005, message)
+            message.channel.send.assert_awaited_once_with("<@2> got the card over <@1>")
+            self.assertEqual(store.inventory_page(2, 1)[0], 1)
+
     async def test_drop_cooldown_survives_restart_and_alias_shares_it(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
         sets = [{"name": "Test", "cards": cards}]
@@ -210,18 +360,16 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         sleep.assert_any_await(30)
         store.remove_drop.assert_called_once_with("drop")
 
-    async def test_click_after_expiry_removes_buttons(self):
+    async def test_click_after_expiry_reports_expired_drop(self):
         store = Mock()
-        store.claim_card.side_effect = DropExpiredError()
+        store.join_claim_contest.side_effect = DropExpiredError()
         view = DropClaimView(store, "drop", [], 10)
         interaction = Mock()
-        interaction.response.edit_message = AsyncMock()
-        interaction.followup.send = AsyncMock()
+        interaction.response.send_message = AsyncMock()
 
         await view.claim(interaction, view.children[0])
 
-        interaction.response.edit_message.assert_awaited_once_with(view=None)
-        interaction.followup.send.assert_awaited_once_with(
+        interaction.response.send_message.assert_awaited_once_with(
             "This drop has expired.", ephemeral=True
         )
 
@@ -230,7 +378,7 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
             store.initialize()
             cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
-            drop_id = store.create_drop(123, cards, expires_at=10)
+            drop_id = store.create_drop(123, cards, expires_at=10, dropper_id=1)
             store.set_drop_message(drop_id, 456, expires_at=10)
             bot = create_bot([{"name": "Test", "cards": cards}], store)
             message = Mock()
@@ -251,8 +399,9 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         store = Mock()
         store.pending_drops.return_value = [{
             "drop_id": "drop", "channel_id": 123, "message_id": 456,
-            "expires_at": 2000, "cards": [], "claimed_slots": {1},
+            "expires_at": 2000, "cards": [], "claimed_slots": {1}, "dropper_id": 1,
         }]
+        store.claim_contests.return_value = []
         bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], store)
         channel = Mock()
         message = channel.get_partial_message.return_value

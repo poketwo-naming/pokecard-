@@ -17,6 +17,7 @@ from drop_logic import RARITY_WEIGHTS, choose_rated_card, draw_drop, draw_mixed_
 from inventory_store import (
     CardAlreadyClaimedError,
     CardClaimCooldownError,
+    ClaimContestClosedError,
     DropExpiredError,
     InventoryStore,
     WishlistDuplicateError,
@@ -238,18 +239,22 @@ class DropClaimView(discord.ui.View):
         cards: list[dict[str, Any]],
         expires_at: int,
         claimed_slots: set[int] | None = None,
+        dropper_id: int = 0,
     ):
         super().__init__(timeout=None)
         self.store = store
         self.drop_id = drop_id
         self.cards = cards
         self.expires_at = expires_at
+        self.dropper_id = dropper_id
         self.lock = asyncio.Lock()
+        self.contest_tasks: dict[int, asyncio.Task[None]] = {}
         self.claimed_slots = claimed_slots or set()
+        self.buttons: list[ClaimCardButton] = []
         for slot in range(3):
-            self.add_item(
-                ClaimCardButton(self, slot, disabled=slot in self.claimed_slots)
-            )
+            button = ClaimCardButton(self, slot, disabled=slot in self.claimed_slots)
+            self.buttons.append(button)
+            self.add_item(button)
 
     async def claim(
         self, interaction: discord.Interaction, button: ClaimCardButton
@@ -260,8 +265,10 @@ class DropClaimView(discord.ui.View):
     async def _claim(
         self, interaction: discord.Interaction, button: ClaimCardButton
     ) -> None:
+        if interaction.message is None:
+            raise ValueError("A claim interaction must include the drop message")
         try:
-            card = self.store.claim_card(
+            ends_at, joined = self.store.join_claim_contest(
                 self.drop_id, button.slot, interaction.user.id
             )
         except CardAlreadyClaimedError:
@@ -275,21 +282,82 @@ class DropClaimView(discord.ui.View):
         except CardClaimCooldownError as error:
             minutes, seconds = divmod(error.retry_after, 60)
             await interaction.response.send_message(
-                f"You can claim another card in {minutes}m {seconds}s.",
-                ephemeral=True,
+                f"{interaction.user.mention} is on cooldown {minutes}m {seconds}s."
+            )
+            return
+        except ClaimContestClosedError:
+            await interaction.response.send_message(
+                "This contest has ended; the winner is being chosen.", ephemeral=True
             )
             return
         except DropExpiredError:
-            await interaction.response.edit_message(view=None)
-            await interaction.followup.send("This drop has expired.", ephemeral=True)
+            await interaction.response.send_message("This drop has expired.", ephemeral=True)
             return
 
-        self.claimed_slots.add(button.slot)
-        button.disabled = True
-        await interaction.response.edit_message(view=self)
-        await interaction.followup.send(
-            f"{interaction.user.mention} has claimed **{card['name']}**."
+        self.schedule_contest(button.slot, ends_at, interaction.message)
+        await interaction.response.send_message(
+            "You entered the card contest." if joined else "You already entered this contest.",
+            ephemeral=True,
         )
+
+    def schedule_contest(
+        self, slot: int, ends_at: float,
+        message: discord.Message | discord.PartialMessage,
+    ) -> None:
+        existing = self.contest_tasks.get(slot)
+        if existing and not existing.done():
+            return
+        task = asyncio.create_task(self.resolve_contest(slot, ends_at, message))
+        self.contest_tasks[slot] = task
+
+        def contest_done(completed: asyncio.Task[None]) -> None:
+            if not completed.cancelled() and completed.exception():
+                logger.error(
+                    "Could not resolve contest for drop %s slot %s",
+                    self.drop_id, slot, exc_info=completed.exception(),
+                )
+            elif self.contest_tasks.get(slot) is completed:
+                self.contest_tasks.pop(slot, None)
+
+        task.add_done_callback(contest_done)
+
+    async def resolve_contest(
+        self, slot: int, ends_at: float,
+        message: discord.Message | discord.PartialMessage,
+    ) -> None:
+        await asyncio.sleep(max(0, ends_at - time.time()))
+        async with self.lock:
+            participants = self.store.claim_contestants(self.drop_id, slot)
+            candidates = participants.copy()
+            random.SystemRandom().shuffle(candidates)
+            if self.dropper_id in candidates:
+                candidates.remove(self.dropper_id)
+                candidates.insert(0, self.dropper_id)
+            for winner in candidates:
+                try:
+                    card = self.store.claim_card(self.drop_id, slot, winner, contest=True)
+                except CardClaimCooldownError:
+                    continue
+                except CardAlreadyClaimedError:
+                    self.store.remove_claim_contest(self.drop_id, slot)
+                    return
+                break
+            else:
+                self.store.remove_claim_contest(self.drop_id, slot)
+                await message.channel.send("Nobody in the contest can claim this card.")
+                return
+
+            self.claimed_slots.add(slot)
+            self.buttons[slot].disabled = True
+            await message.edit(view=self)
+            if len(participants) == 1:
+                content = f"<@{winner}> has claimed **{card['name']}**."
+            elif len(participants) == 2:
+                other = next(user for user in participants if user != winner)
+                content = f"<@{winner}> got the card over <@{other}>"
+            else:
+                content = f"<@{winner}> fought {len(participants) - 1} and took the card"
+            await message.channel.send(content)
 
 
 async def expire_drop_message(
@@ -298,8 +366,11 @@ async def expire_drop_message(
     message: discord.Message | discord.PartialMessage,
     expires_at: float,
     lock: asyncio.Lock,
+    view: DropClaimView | None = None,
 ) -> None:
     await asyncio.sleep(max(0, expires_at - time.time()))
+    if view:
+        await asyncio.gather(*list(view.contest_tasks.values()))
     while True:
         try:
             async with lock:
@@ -357,10 +428,10 @@ def create_bot(
         drop_id: str,
         message: discord.Message | discord.PartialMessage,
         expires_at: int,
-        lock: asyncio.Lock,
+        view: DropClaimView,
     ) -> None:
         task = asyncio.create_task(
-            expire_drop_message(store, drop_id, message, expires_at, lock)
+            expire_drop_message(store, drop_id, message, expires_at, view.lock, view)
         )
         expiry_tasks.add(task)
         restored_drop_ids.add(drop_id)
@@ -368,6 +439,8 @@ def create_bot(
         def expiry_done(completed: asyncio.Task[None]) -> None:
             expiry_tasks.discard(completed)
             restored_drop_ids.discard(drop_id)
+            if not completed.cancelled() and completed.exception():
+                logger.error("Expiry failed for drop %s", drop_id, exc_info=completed.exception())
 
         task.add_done_callback(expiry_done)
 
@@ -382,15 +455,19 @@ def create_bot(
                 drop["cards"],
                 drop["expires_at"],
                 drop["claimed_slots"],
+                drop["dropper_id"],
             )
             if drop["expires_at"] > time.time():
                 bot.add_view(view, message_id=drop["message_id"])
             channel = bot.get_partial_messageable(drop["channel_id"])
+            message = channel.get_partial_message(drop["message_id"])
+            for contest in store.claim_contests(drop["drop_id"]):
+                view.schedule_contest(contest["slot"], contest["ends_at"], message)
             schedule_expiry(
                 drop["drop_id"],
-                channel.get_partial_message(drop["message_id"]),
+                message,
                 drop["expires_at"],
-                view.lock,
+                view,
             )
 
     @bot.command(name="sets")
@@ -546,7 +623,7 @@ def create_bot(
 
         expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
         drop_id = store.create_drop(ctx.channel.id, cards, expires_at, ctx.author.id)
-        view = DropClaimView(store, drop_id, cards, expires_at)
+        view = DropClaimView(store, drop_id, cards, expires_at, dropper_id=ctx.author.id)
         users = store.wishlist_notification_users([str(card["id"]) for card in cards])
         # Keep each message below Discord's mention and content limits.
         chunks = [users[index:index + 80] for index in range(0, len(users), 80)]
@@ -577,7 +654,7 @@ def create_bot(
         expires_at = math.ceil(time.time() + DROP_CLAIM_TIMEOUT_SECONDS)
         view.expires_at = expires_at
         store.set_drop_message(drop_id, message.id, expires_at)
-        schedule_expiry(drop_id, message, expires_at, view.lock)
+        schedule_expiry(drop_id, message, expires_at, view)
 
     @bot.command(name="inv", aliases=["inventory"])
     async def inventory(ctx: commands.Context) -> None:

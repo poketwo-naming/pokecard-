@@ -71,7 +71,13 @@ scraper.save_to_csv('pokemon_cards.csv')
 
 The optional Discord bot supports `p!drop` (or `p!d`) and displays three cards
 with their artwork side by side in one image. Each drop has three numbered
-buttons; the first person to click each button claims that card. Claimed cards
+buttons. The first click on a button starts a five-second contest in which
+other eligible users can click the same button. The dropper wins if they enter
+and are eligible; otherwise a winner is chosen randomly. Each user gets one
+entry per card, and claim cooldowns still apply both when entering and when
+the winner is chosen. A contest started before expiry finishes even if the
+drop expires while it is running, and saved contests resume after a restart.
+Claimed cards
 are saved to the local SQLite inventory with a unique code for each copy.
 `p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
 to view page two. The inventory is a Discord embed; each row shows a card
