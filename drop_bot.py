@@ -519,8 +519,12 @@ def create_bot(
         await ctx.send(f"Wishlist drop notifications are now {'on' if enabled else 'off'}.")
 
     @bot.command(name="drop", aliases=["d"])
-    @commands.cooldown(1, 20 * 60, commands.BucketType.user)
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
+        retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
+        if retry_after:
+            minutes, seconds = divmod(math.ceil(retry_after), 60)
+            await ctx.send(f"You can drop cards again in {minutes}m {seconds}s.")
+            return
         counts = store.wishlist_counts()
         if set_name:
             try:
@@ -588,12 +592,21 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="daily")
-    @commands.cooldown(1, 86400, commands.BucketType.user)
     async def daily(ctx: commands.Context) -> None:
         """Claim your daily Pokédollars based on your streak."""
-        current_time = int(time.time())
+        now = time.time()
+        current_time = int(now)
         items = store.get_user_items(ctx.author.id)
         last_daily = items["last_daily"]
+        retry_after = store.acquire_cooldown(
+            ctx.author.id, "daily", 86400, now=now,
+            previous_available_at=last_daily + 86400 if last_daily > 0 else 0,
+        )
+        if retry_after:
+            hours, remainder = divmod(math.ceil(retry_after), 3600)
+            minutes = remainder // 60
+            await ctx.send(f"You can claim your daily reward again in {hours}h {minutes}m.")
+            return
         streak = items["daily_streak"]
         
         # Check if streak is still active (within 48 hours)
@@ -646,17 +659,6 @@ def create_bot(
         embed.add_field(name="Total PD", value=f"💰 {new_pd}", inline=False)
         embed.set_footer(text=f"Streak: {streak}/7 days")
         await ctx.send(embed=embed)
-
-    @daily.error
-    async def daily_error(ctx: commands.Context, error: commands.CommandError) -> None:
-        if isinstance(error, commands.CommandOnCooldown):
-            hours, remainder = divmod(math.ceil(error.retry_after), 3600)
-            minutes = remainder // 60
-            await ctx.send(
-                f"You can claim your daily reward again in {hours}h {minutes}m."
-            )
-            return
-        raise error
 
     @bot.command(name="shop")
     async def shop(ctx: commands.Context) -> None:
@@ -747,16 +749,6 @@ def create_bot(
         embed.add_field(name="Freshness", value=f"{stars_filled}{stars_empty} (Frozen)", inline=False)
         embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
         await ctx.send(embed=embed)
-
-    @drop.error
-    async def drop_error(ctx: commands.Context, error: commands.CommandError) -> None:
-        if isinstance(error, commands.CommandOnCooldown):
-            minutes, seconds = divmod(math.ceil(error.retry_after), 60)
-            await ctx.send(
-                f"You can drop cards again in {minutes}m {seconds}s."
-            )
-            return
-        raise error
 
     return bot
 

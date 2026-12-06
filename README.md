@@ -82,8 +82,9 @@ not the number of copies owned.
 Successful claims are announced publicly in the channel. Drops expire after
 one minute, and their buttons are removed automatically. If the bot is offline
 at expiry, it removes the buttons when it reconnects. Each user can run
-`p!drop`/`p!d` once every 20 minutes and claim
-one card every 10 minutes.
+`p!drop`/`p!d` once every 20 minutes, claim one card every 10 minutes,
+and collect `p!daily` once every 24 hours. These cooldowns survive bot
+restarts when the same SQLite database is retained.
 
 Wishlists are saved in the same SQLite database as inventories:
 
@@ -137,7 +138,9 @@ with `p!drop Perfect Order`;
 use `p!sets` to list available sets. All commands also accept uppercase `P!`,
 for example `P!d` and `P!dex`.
 Set `INVENTORY_DB_PATH` to a persistent disk location on your bot host so
-inventories survive restarts and redeploys.
+inventories and cooldowns survive restarts and redeploys. Cooldowns that were
+only in memory before this update cannot be recovered, but existing daily
+claim times are retained.
 
 Each mixed-drop slot rolls a rarity: common 60%, uncommon 22%, rare 10%,
 ex/GX/V and similar 5%, full-art ex/GX and similar 2%, rainbow 0.6%,

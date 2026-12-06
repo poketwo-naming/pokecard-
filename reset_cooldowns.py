@@ -23,7 +23,7 @@ def main():
     
     try:
         store = InventoryStore(db_path)
-        affected = store.reset_all_cooldowns('claim')
+        affected = store.reset_all_cooldowns('drop')
         print(f"✅ Successfully reset cooldowns for {affected} users!")
         print("All users can now use p!d/p!drop immediately.")
         return True

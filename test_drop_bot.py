@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import discord
-from discord.ext import commands
 
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -26,7 +25,7 @@ from inventory_store import DropExpiredError, InventoryStore
 
 
 class DropCommandTests(unittest.TestCase):
-    def test_drop_alias_uses_a_twenty_minute_user_cooldown(self):
+    def test_drop_alias_points_to_drop_command(self):
         cards = [
             {"id": str(index), "name": f"Card {index}", "image_url": "https://cards.example/card.png"}
             for index in range(3)
@@ -38,9 +37,6 @@ class DropCommandTests(unittest.TestCase):
 
         drop = bot.get_command("drop")
         self.assertIs(bot.get_command("d"), drop)
-        self.assertEqual(drop._buckets._cooldown.rate, 1)
-        self.assertEqual(drop._buckets._cooldown.per, 20 * 60)
-        self.assertIs(drop._buckets.type, commands.BucketType.user)
 
     def test_inventory_is_an_embed_with_card_details(self):
         embed = create_inventory_embed(
@@ -98,6 +94,81 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_drop_cooldown_survives_restart_and_alias_shares_it(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        sets = [{"name": "Test", "cards": cards}]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventory.sqlite3"
+            store = InventoryStore(path)
+            store.initialize()
+            ctx = Mock()
+            ctx.author.id = 1
+            ctx.author.mention = "<@1>"
+            ctx.channel.id = 1
+            ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
+            bot = create_bot(sets, store)
+            try:
+                with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                     patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                     patch("drop_bot.expire_drop_message", new_callable=AsyncMock), \
+                     patch("time.time", return_value=1000):
+                    await bot.get_command("drop").callback(ctx)
+            finally:
+                await bot.close()
+
+            restarted = InventoryStore(path)
+            restarted.initialize()
+            bot = create_bot(sets, restarted)
+            try:
+                with patch("time.time", return_value=2199):
+                    await bot.get_command("d").callback(ctx)
+                self.assertEqual(ctx.send.await_args.args[0], "You can drop cards again in 0m 1s.")
+                with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                     patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                     patch("drop_bot.expire_drop_message", new_callable=AsyncMock), \
+                     patch("time.time", return_value=2200):
+                    await bot.get_command("d").callback(ctx)
+                self.assertIn("dropped these cards", ctx.send.await_args.args[0])
+            finally:
+                await bot.close()
+
+    async def test_daily_cooldown_survives_restart_and_preserves_old_claims(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventory.sqlite3"
+            store = InventoryStore(path)
+            store.initialize()
+            store.set_user_items(2, last_daily=100000, daily_streak=1)
+            ctx = Mock()
+            ctx.author.id = 1
+            ctx.send = AsyncMock()
+            sets = [{"name": "Test", "cards": [{"name": "Card"}]}]
+            bot = create_bot(sets, store)
+            try:
+                with patch("time.time", return_value=100000), \
+                     patch("drop_bot.random.randint", return_value=50):
+                    await bot.get_command("daily").callback(ctx)
+            finally:
+                await bot.close()
+            restarted = InventoryStore(path)
+            restarted.initialize()
+            bot = create_bot(sets, restarted)
+            try:
+                with patch("time.time", return_value=186399):
+                    await bot.get_command("daily").callback(ctx)
+                self.assertIn("0h 0m", ctx.send.await_args.args[0])
+                self.assertEqual(restarted.get_user_items(1)["pokedollars"], 50)
+                ctx.author.id = 2
+                with patch("time.time", return_value=100001):
+                    await bot.get_command("daily").callback(ctx)
+                self.assertIn("23h 59m", ctx.send.await_args.args[0])
+                ctx.author.id = 1
+                with patch("time.time", return_value=186400), \
+                     patch("drop_bot.random.randint", return_value=100):
+                    await bot.get_command("daily").callback(ctx)
+                self.assertEqual(restarted.get_user_items(1)["pokedollars"], 150)
+            finally:
+                await bot.close()
+
     async def test_expiry_removes_buttons_and_preserves_the_message_until_due(self):
         store = Mock()
         message = Mock()
@@ -224,6 +295,7 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             for name in ("Perfect Order", "Surging Sparks")
         ]
         store = Mock()
+        store.acquire_cooldown.return_value = 0
         store.wishlist_counts.return_value = {}
         store.wishlist_notification_users.return_value = []
         bot = create_bot(sets, store)
@@ -250,6 +322,7 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             for i in range(3)
         ]
         store = Mock()
+        store.acquire_cooldown.return_value = 0
         store.create_drop.return_value = "drop-id"
         store.wishlist_counts.return_value = {}
         store.wishlist_notification_users.return_value = []

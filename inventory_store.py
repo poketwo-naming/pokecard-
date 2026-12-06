@@ -529,6 +529,33 @@ class InventoryStore:
             ).fetchall()
         return [row["owner_id"] for row in rows]
 
+    def acquire_cooldown(
+        self, owner_id: int, action: str, duration: int,
+        now: float | None = None, previous_available_at: float = 0,
+    ) -> float:
+        if duration < 0:
+            raise ValueError("Cooldown duration cannot be negative")
+        current_time = time.time() if now is None else now
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT available_at FROM user_cooldowns WHERE owner_id = ? AND action = ?",
+                (owner_id, action),
+            ).fetchone()
+            available_at = max(row["available_at"] if row else 0, previous_available_at)
+            if available_at > current_time:
+                return available_at - current_time
+            connection.execute(
+                """
+                INSERT INTO user_cooldowns(owner_id, action, available_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id, action) DO UPDATE SET
+                    available_at = excluded.available_at
+                """,
+                (owner_id, action, current_time + duration),
+            )
+        return 0
+
     def get_user_items(self, owner_id: int) -> dict[str, int]:
         with self._connection() as connection:
             row = connection.execute(

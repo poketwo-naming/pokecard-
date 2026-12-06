@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from inventory_store import (
@@ -97,6 +98,26 @@ class InventoryStoreTests(unittest.TestCase):
             second_drop, 0, owner_id=42, now=610
         )
         self.assertEqual(next_card["print_number"], 2)
+
+    def test_cooldowns_are_scoped_by_user_and_action(self):
+        self.assertEqual(self.store.acquire_cooldown(42, "drop", 1200, now=10.5), 0)
+        self.assertEqual(self.store.acquire_cooldown(42, "drop", 1200, now=11), 1199.5)
+        self.assertEqual(self.store.acquire_cooldown(43, "drop", 1200, now=11), 0)
+        self.assertEqual(self.store.acquire_cooldown(42, "daily", 86400, now=11), 0)
+        self.assertEqual(self.store.reset_all_cooldowns("drop"), 2)
+        self.assertEqual(self.store.acquire_cooldown(42, "drop", 1200, now=12), 0)
+        self.assertEqual(self.store.acquire_cooldown(42, "daily", 86400, now=12), 86399)
+
+    def test_simultaneous_cooldown_attempts_only_allow_one(self):
+        def acquire(_):
+            return InventoryStore(self.store.path).acquire_cooldown(
+                42, "drop", 1200, now=10
+            )
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(acquire, range(8)))
+        self.assertEqual(results.count(0), 1)
+        self.assertEqual(results.count(1200), 7)
 
     def test_inventory_pages_are_capped_at_twenty_cards(self):
         for _ in range(7):
