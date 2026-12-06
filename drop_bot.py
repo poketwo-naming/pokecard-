@@ -943,37 +943,39 @@ def create_bot(
         
         trade_id = store.create_trade(ctx.author.id, user.id)
         
-        # Store trade state - we'll need this for multi-step interaction
+        # Store trade state
         if not hasattr(bot, "active_trades"):
             bot.active_trades = {}
         bot.active_trades[trade_id] = {
             "initiator_id": ctx.author.id,
             "responder_id": user.id,
-            "initiator_items": [],
-            "responder_items": [],
+            "channel_id": ctx.channel.id,
+            "message_id": None,
         }
         
         embed = discord.Embed(
             title="Trade Request",
-            description=f"{ctx.author.mention} wants to trade with you!",
+            description=f"{ctx.author.mention} wants to trade with {user.mention}!",
             color=discord.Color.blue(),
         )
         embed.add_field(
             name="How to trade",
             value=(
-                "1. Wait for both players to accept\n"
-                "2. Reply with card codes or amounts (e.g., `583` or `500 pd` or `2 sleeves`)\n"
-                "3. Use `p!t c` to confirm the trade"
+                "1. Responder clicks Accept\n"
+                "2. Both players DM the bot with items (card codes, pd, sleeves)\n"
+                "3. Use `p!t c` to confirm and complete"
             ),
             inline=False,
         )
+        embed.add_field(name="Initiator", value=ctx.author.mention, inline=True)
+        embed.add_field(name="Responder", value=user.mention, inline=True)
         embed.set_footer(text=f"Trade ID: {trade_id}")
         
         view = TradeActionView(store, trade_id, user.id)
-        message = await user.send(embed=embed, view=view)
+        message = await ctx.send(embed=embed, view=view)
         
-        # Also notify in channel
-        await ctx.send(f"{user.mention}, {ctx.author.mention} wants to trade with you! Check your DMs.")
+        # Store message ID
+        bot.active_trades[trade_id]["message_id"] = message.id
 
     @bot.command(name="tc", aliases=["tconf", "trade_confirm", "confirm"])
     async def trade_confirm(ctx: commands.Context) -> None:
@@ -1050,27 +1052,17 @@ def create_bot(
         except Exception as e:
             await ctx.send(f"Error: {str(e)}")
 
-    @bot.listen("on_message")
-    async def on_trade_message(message: discord.Message) -> None:
-        """Handle trade item input during active trades."""
-        if message.author.bot or message.author == bot.user:
-            return
-        
-        # Skip if not in a DM
-        if not isinstance(message.channel, discord.DMChannel):
-            return
-        
-        # Skip if message starts with command prefix
-        if message.content.startswith("p!"):
-            return
-        
+    @bot.command(name="ta", aliases=["trade_add", "tadd"])
+    async def trade_add(ctx: commands.Context, *items) -> None:
+        """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves"""
         if not hasattr(bot, "active_trades"):
+            await ctx.send("No active trades.")
             return
         
         # Find trade involving this user
         user_trade_id = None
         for trade_id, trade_info in bot.active_trades.items():
-            if message.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
+            if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
                 try:
                     trade = store.get_trade(trade_id)
                     if trade and trade["status"] == "pending":
@@ -1080,48 +1072,41 @@ def create_bot(
                     pass
         
         if not user_trade_id:
+            await ctx.send("You don't have an active trade.")
             return
         
         trade = store.get_trade(user_trade_id)
-        is_initiator = message.author.id == trade["initiator_id"]
         
-        # Parse message content
-        content = message.content.strip().lower()
-        
-        # Determine what's being added
+        # Parse items
         cards_to_add = []
         pd_to_add = 0
         sleeves_to_add = 0
         
-        # Check for PD (e.g., "500 pd")
-        if " pd" in content:
-            try:
-                amount = int(content.split()[0])
-                pd_to_add = amount
-                content = content.replace(f"{amount} pd", "").strip()
-            except (ValueError, IndexError):
-                await message.reply("Invalid PD amount. Use format: `500 pd`")
-                return
-        
-        # Check for sleeves (e.g., "2 sleeves")
-        if " sleeve" in content:
-            try:
-                amount = int(content.split()[0])
-                sleeves_to_add = amount
-                content = content.replace(f"{amount} sleeve", "").strip()
-            except (ValueError, IndexError):
-                await message.reply("Invalid sleeve amount. Use format: `2 sleeves`")
-                return
-        
-        # Remaining content should be card codes
-        if content:
-            card_codes = content.split()
-            cards_to_add = card_codes
+        for item in items:
+            item_lower = item.lower()
+            
+            if item_lower.endswith("pd"):
+                try:
+                    amount = int(item_lower.replace("pd", ""))
+                    pd_to_add += amount
+                except ValueError:
+                    await ctx.send(f"Invalid PD amount: {item}")
+                    return
+            elif "sleeve" in item_lower:
+                try:
+                    amount = int(item_lower.replace("sleeve", "").replace("s", ""))
+                    sleeves_to_add += amount
+                except ValueError:
+                    await ctx.send(f"Invalid sleeve amount: {item}")
+                    return
+            else:
+                # Assume it's a card code
+                cards_to_add.append(item_lower)
         
         try:
             store.add_to_trade(
                 user_trade_id,
-                message.author.id,
+                ctx.author.id,
                 card_codes=cards_to_add,
                 pokedollars=pd_to_add,
                 sleeves=sleeves_to_add,
@@ -1137,21 +1122,26 @@ def create_bot(
                 items_added.append(f"{sleeves_to_add} sleeve(s)")
             
             if items_added:
-                side = "Your side" if is_initiator else "Opponent's side"
-                await message.reply(f"Added {', '.join(items_added)} to the trade!")
+                embed = discord.Embed(
+                    title="Items Added to Trade",
+                    description=f"Added: {', '.join(items_added)}",
+                    color=discord.Color.green(),
+                )
+                embed.set_footer(text=f"Trade ID: {user_trade_id}")
+                await ctx.send(embed=embed)
             else:
-                await message.reply("No items to add.")
+                await ctx.send("No items to add.")
         
         except TradeNotFoundError:
-            await message.reply("Trade not found.")
+            await ctx.send("Trade not found.")
         except TradeExpiredError:
-            await message.reply("This trade has expired.")
+            await ctx.send("This trade has expired.")
         except InsufficientItemsError as e:
-            await message.reply(str(e))
+            await ctx.send(f"❌ {str(e)}")
         except ValueError as e:
-            await message.reply(str(e))
+            await ctx.send(f"❌ {str(e)}")
         except Exception as e:
-            await message.reply(f"Error: {str(e)}")
+            await ctx.send(f"Error: {str(e)}")
 
     return bot
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The trading feature allows users to trade Pokecards, Pokédollars (PD), and sleeves with each other. Only the person who is asked to trade needs to accept the trade request, then both players can add items and confirm.
+The trading feature allows users to trade Pokecards, Pokédollars (PD), and sleeves with each other. Everything happens in the channel - no DMs required! Only the person who is asked to trade needs to accept via a button, then both players add items and confirm.
 
 ## Commands
 
@@ -13,7 +13,7 @@ p!t <user>
 p!trade <user>
 ```
 
-Initiates a trade request with another user. The bot will DM the recipient with an accept/decline button.
+Initiates a trade request with another user in the channel. The responder will see an Accept/Decline button.
 
 **Example:**
 ```
@@ -22,22 +22,29 @@ p!t @john
 
 ### Adding Items to a Trade
 
-During an active trade (after the recipient accepts), reply in DMs with:
+```
+p!ta <items>
+p!trade_add <items>
+p!tadd <items>
+```
 
-- **Card codes:** `583` or `583 456 789` (space-separated)
-- **Pokédollars:** `500 pd` or `1000 pd`
-- **Sleeves:** `2 sleeves` or `5 sleeves`
-- **Combination:** `583 456 500 pd 2 sleeves`
+Add items to your side of the trade. Use this command in the channel.
+
+**Format:**
+- Card codes: `p!ta 583` or `p!ta 583 456 789`
+- Pokédollars: `p!ta 500pd` or `p!ta 1000pd`
+- Sleeves: `p!ta 2sleeves` or `p!ta 5sleeves`
+- Combination: `p!ta 583 456 100pd 2sleeves`
 
 **Examples:**
 ```
-583
-500 pd
-2 sleeves
-583 456 100 pd
+p!ta 583
+p!ta 500pd
+p!ta 2sleeves
+p!ta 583 456 100pd
 ```
 
-Each player adds their items separately. The bot validates that:
+Each player adds their items separately in the channel. The bot validates that:
 - You own the cards you're offering
 - You have enough PD/sleeves to offer
 - Cards/PD/sleeves aren't already locked in another trade
@@ -54,11 +61,10 @@ p!tconf
 Confirms the trade. Both players must have accepted for either player to confirm.
 
 **Flow:**
-1. Initiator uses `p!t <user>` to start trade
-2. Responder gets DM with Accept/Decline button
-3. Responder clicks Accept
-4. Both players add items via DMs
-5. Either player uses `p!t c` to confirm and complete
+1. Initiator uses `p!t <user>` to start trade (in channel)
+2. Responder clicks Accept button (in the same channel)
+3. Both players use `p!ta` to add items (in the same channel)
+4. Either player uses `p!t c` to confirm and complete
 
 ## Trade Details
 
@@ -67,6 +73,7 @@ Confirms the trade. Both players must have accepted for either player to confirm
 - **Card Transfer:** Cards are transferred with full ownership, including freshness rating and sleeves
 - **PD Transfer:** Pokédollars are transferred directly
 - **Sleeve Transfer:** Sleeves are transferred as individual items
+- **Channel-based:** Everything happens in the channel - no DMs required
 
 ## Database Schema
 
@@ -109,8 +116,10 @@ CREATE TABLE trades (
 ### New Views
 - `TradeActionView` - Buttons for Accept/Decline
 
-### New Event Listener
-- `on_trade_message` - Processes DM messages during active trades to add items
+### New Commands
+- `p!t <user>` / `p!trade <user>` - Initiate trade
+- `p!ta <items>` / `p!trade_add <items>` / `p!tadd <items>` - Add items to trade
+- `p!t c` / `p!tc` / `p!tconf` / `p!trade confirm` - Confirm trade
 
 ## Testing
 
@@ -130,52 +139,48 @@ Tests cover:
 
 ## Example Trading Session
 
-**Discord:**
+**Channel:**
 ```
 User1: p!t @User2
-Bot: User2, User1 wants to trade with you! Check your DMs.
-```
-
-**User2's DM:**
-```
 Bot: Trade Request
-    User1 wants to trade with you!
-    
-    How to trade:
-    1. Wait for both players to accept
-    2. Reply with card codes or amounts (e.g., 583 or 500 pd or 2 sleeves)
-    3. Use p!t c to confirm the trade
-    
-    Trade ID: abc-def-123
-    
-    [Accept] [Decline]
+     User1 wants to trade with User2!
+     
+     [Accept] [Decline]
 ```
 
-**User2 clicks Accept**
+**User2 clicks Accept button**
 
-**User1's DM:**
+**Channel:**
 ```
-User1: 583
-Bot: Added 1 card(s) to the trade!
+User1: p!ta 583
+Bot: Items Added to Trade
+     Added: 1 card(s)
+     Trade ID: abc-def-123
 
-User1: 100 pd
-Bot: Added 100 PD to the trade!
-```
-
-**User2's DM:**
-```
-User2: 456
-Bot: Added 1 card(s) to the trade!
-
-User2: 50 pd
-Bot: Added 50 PD to the trade!
+User1: p!ta 100pd
+Bot: Items Added to Trade
+     Added: 100 PD
+     Trade ID: abc-def-123
 ```
 
-**User1 confirms:**
+**Channel:**
+```
+User2: p!ta 456
+Bot: Items Added to Trade
+     Added: 1 card(s)
+     Trade ID: abc-def-123
+
+User2: p!ta 50pd
+Bot: Items Added to Trade
+     Added: 50 PD
+     Trade ID: abc-def-123
+```
+
+**User1 confirms (in channel):**
 ```
 User1: p!t c
 Bot: Trade Completed!
-     User1 gave: 1 card(s), 100 PD
+     You gave: 1 card(s), 100 PD
      User2 gave: 1 card(s), 50 PD
 ```
 

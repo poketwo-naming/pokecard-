@@ -8,11 +8,11 @@ RARITY_WEIGHTS = {
     "common": 60,
     "uncommon": 22,
     "rare": 10,
-    "special": 5,
-    "full_art_special": 2,
-    "rainbow": 0.6,
-    "full_art_rare": 0.3,
-    "gold": 0.1,
+    "special": 1.5,
+    "full_art_special": 0.8,
+    "rainbow": 0.4,
+    "full_art_rare": 0.2,
+    "gold": 0.08,
     "shiny": 0.02,
 }
 

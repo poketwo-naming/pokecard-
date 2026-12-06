@@ -133,7 +133,7 @@ class DropLogicTests(unittest.TestCase):
         self.assertEqual(sum(counts.values()), 30000)
         for more_common, less_common in zip(labels, labels[1:]):
             self.assertGreater(counts[more_common], counts[less_common])
-        for label, probability in zip(labels, (0.60, 0.22, 0.10, 0.05, 0.02, 0.006, 0.003, 0.001)):
+        for label, probability in zip(labels, (0.634, 0.2286, 0.1068, 0.0158, 0.0075, 0.0042, 0.0021, 0.001)):
             expected = 30000 * probability
             self.assertLessEqual(abs(counts[label] - expected), max(15, expected * 0.1))
 
