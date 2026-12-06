@@ -1381,25 +1381,14 @@ def create_bot(
                 sleeves=sleeves_to_add,
             )
             
-            # Build confirmation message
-            items_added = []
-            if cards_to_add:
-                items_added.append(f"{len(cards_to_add)} card(s)")
-            if pd_to_add:
-                items_added.append(f"{pd_to_add} PD")
-            if sleeves_to_add:
-                items_added.append(f"{sleeves_to_add} sleeve(s)")
-            
-            if items_added:
-                embed = discord.Embed(
-                    title="Items Added to Trade",
-                    description=f"Added: {', '.join(items_added)}",
-                    color=discord.Color.green(),
-                )
-                embed.set_footer(text=f"Trade ID: {user_trade_id}")
+            # Fetch updated trade and show full status
+            trade = store.get_trade(user_trade_id)
+            if trade:
+                embed = await build_trade_status_embed(trade, bot)
+                embed.set_footer(text=f"Trade ID: {user_trade_id} | Use p!ta to add more items, p!t c to confirm, p!t x to cancel")
                 await ctx.send(embed=embed)
             else:
-                await ctx.send("No items to add.")
+                await ctx.send("Error: Could not fetch trade status.")
         
         except TradeNotFoundError:
             await ctx.send("Trade not found.")
