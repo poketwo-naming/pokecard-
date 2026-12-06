@@ -931,13 +931,32 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="t", aliases=["trade"])
-    async def trade(ctx: commands.Context, user: discord.User = None, action: str = None) -> None:
+    async def trade(ctx: commands.Context, *args) -> None:
         """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel."""
         if not hasattr(bot, "active_trades"):
             bot.active_trades = {}
         
+        # Parse arguments
+        if len(args) == 0:
+            # Case: p!t - view current trade
+            action = "view"
+        elif len(args) == 1 and args[0].lower() == "x":
+            # Case: p!t x - cancel trade
+            action = "cancel"
+        elif len(args) >= 1:
+            # Case: p!t <user> - try to initiate trade
+            action = "initiate"
+            try:
+                target_user = await commands.UserConverter().convert(ctx, args[0])
+            except commands.BadArgument:
+                await ctx.send("Invalid user. Use `p!t <@user>` to start a trade, `p!t` to view, or `p!t x` to cancel.")
+                return
+        else:
+            await ctx.send("Invalid usage.")
+            return
+        
         # Case 1: p!t x - cancel trade
-        if user is not None and str(user).lower() == "x":
+        if action == "cancel":
             user_trade = None
             trade_id_to_cancel = None
             for trade_id, trade_info in bot.active_trades.items():
@@ -973,7 +992,7 @@ def create_bot(
             return
         
         # Case 2: p!t with no args - view current trade
-        if user is None:
+        if action == "view":
             user_trade = None
             for trade_id, trade_info in bot.active_trades.items():
                 if ctx.author.id in (trade_info["initiator_id"], trade_info["responder_id"]):
@@ -986,7 +1005,7 @@ def create_bot(
                         pass
             
             if not user_trade:
-                await ctx.send("You don't have an active trade. Use `p!t <user>` to start one.")
+                await ctx.send("You don't have an active trade. Use `p!t <@user>` to start one.")
                 return
             
             trade_id, trade = user_trade
@@ -1011,9 +1030,9 @@ def create_bot(
                 initiator_items.append(f"{trade['initiator_sleeves']} sleeve(s)")
             
             if initiator_items:
-                embed.add_field(name=f"{initiator.name} offers", value=", ".join(initiator_items), inline=False)
+                embed.add_field(name=f"🔵 {initiator.name} (Initiator) offers", value=", ".join(initiator_items), inline=False)
             else:
-                embed.add_field(name=f"{initiator.name} offers", value="*(nothing yet)*", inline=False)
+                embed.add_field(name=f"🔵 {initiator.name} (Initiator) offers", value="*(nothing yet)*", inline=False)
             
             # Responder's items
             responder_items = []
@@ -1026,9 +1045,9 @@ def create_bot(
                 responder_items.append(f"{trade['responder_sleeves']} sleeve(s)")
             
             if responder_items:
-                embed.add_field(name=f"{responder.name} offers", value=", ".join(responder_items), inline=False)
+                embed.add_field(name=f"🔴 {responder.name} (Responder) offers", value=", ".join(responder_items), inline=False)
             else:
-                embed.add_field(name=f"{responder.name} offers", value="*(nothing yet)*", inline=False)
+                embed.add_field(name=f"🔴 {responder.name} (Responder) offers", value="*(nothing yet)*", inline=False)
             
             status_text = "✅ Accepted" if trade["responder_accepted"] else "⏳ Waiting for acceptance"
             embed.add_field(name="Status", value=status_text, inline=False)
@@ -1038,7 +1057,9 @@ def create_bot(
             return
         
         # Case 3: p!t <user> - initiate trade
-        if user is not None:
+        if action == "initiate":
+            user = target_user
+            
             if user.id == ctx.author.id:
                 await ctx.send("You can't trade with yourself!")
                 return
@@ -1073,8 +1094,8 @@ def create_bot(
                 ),
                 inline=False,
             )
-            embed.add_field(name="Initiator", value=ctx.author.mention, inline=True)
-            embed.add_field(name="Responder", value=user.mention, inline=True)
+            embed.add_field(name="🔵 Initiator", value=ctx.author.mention, inline=True)
+            embed.add_field(name="🔴 Responder", value=user.mention, inline=True)
             embed.set_footer(text=f"Trade ID: {trade_id}")
             
             view = TradeActionView(store, trade_id, user.id)

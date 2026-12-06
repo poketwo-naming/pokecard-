@@ -574,14 +574,14 @@ class InventoryStore:
                 FROM inventory i
                 LEFT JOIN card_drops cd ON cd.card_code = i.card_code
                 LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
-                WHERE i.card_code = ?
+                WHERE LOWER(i.card_code) = LOWER(?)
                 """,
                 (card_code,),
             ).fetchone()
         if not row:
             return None
         result = dict(row)
-        result["freshness_stars"] = self.card_freshness(card_code, current_time)
+        result["freshness_stars"] = self.card_freshness(result["card_code"], current_time)
         return result
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
@@ -906,11 +906,14 @@ class InventoryStore:
                     f"You need {sleeves} sleeves but only have {user_items['sleeves']} sleeves"
                 )
         
-        # Verify user owns the cards
+        # Verify user owns the cards (and get the actual card codes from DB)
+        normalized_card_codes = []
         for card_code in card_codes:
             detail = self.card_detail(card_code)
             if not detail or detail["owner_id"] != user_id:
                 raise ValueError(f"You don't own card {card_code}")
+            # Use the actual card code from the database
+            normalized_card_codes.append(detail["card_code"])
         
         # Update trade
         with self._connection() as connection:
@@ -923,7 +926,7 @@ class InventoryStore:
                         initiator_sleeves = ?
                     WHERE trade_id = ?
                     """,
-                    (json.dumps(card_codes), pokedollars, sleeves, trade_id),
+                    (json.dumps(normalized_card_codes), pokedollars, sleeves, trade_id),
                 )
             else:
                 connection.execute(
