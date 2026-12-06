@@ -152,8 +152,9 @@ Server administrators with Manage Server can enable activity drops with
 `p!set drop channel #channel`. Messages in any channel in that server count,
 except bot messages, empty messages, and `p!` commands. Each user contributes
 at most one message every 10 seconds. After 30 counted messages, a drop is
-posted in the configured channel, with at least five minutes between activity
-drops. Progress and the channel setting survive restarts. Activity drops have
+posted in the configured channel, with at least three minutes between activity
+drops. If the threshold is reached during the cooldown, the next eligible
+message after it ends triggers the drop. Progress and the channel setting survive restarts. Activity drops have
 the same claim buttons, expiry, and wishlist notifications as normal drops,
 but no dropper priority or personal drop cooldown.
 

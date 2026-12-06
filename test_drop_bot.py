@@ -113,7 +113,7 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(bot, "process_commands", new_callable=AsyncMock) as process, \
                      patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
                      patch("drop_bot.draw_mixed_drop", return_value=cards), \
-                     patch("drop_bot.time.time", return_value=1000), \
+                     patch("drop_bot.time.time", return_value=1000) as clock, \
                      patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
                     for content, user_id, is_bot in [("p!drop", 90, False), ("", 91, False), ("hello", 92, True)]:
                         await bot.on_message(SimpleNamespace(
@@ -129,6 +129,17 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     drop = store.pending_drops(now=1000)[0]
                     self.assertEqual((drop["channel_id"], drop["dropper_id"]), (123, 0))
                     self.assertEqual(process.await_count, 32)
+                    clock.return_value = 1179
+                    for user_id in range(101, 131):
+                        await bot.on_message(SimpleNamespace(
+                            content="hello", author=SimpleNamespace(id=user_id, bot=False), guild=guild,
+                        ))
+                    self.assertEqual(channel.send.await_count, 1)
+                    clock.return_value = 1180
+                    await bot.on_message(SimpleNamespace(
+                        content="hello", author=SimpleNamespace(id=131, bot=False), guild=guild,
+                    ))
+                    self.assertEqual(channel.send.await_count, 2)
             finally:
                 await bot.close()
 
