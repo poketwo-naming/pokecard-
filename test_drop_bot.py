@@ -95,6 +95,96 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_activity_drop_counts_human_messages_and_reuses_claim_flow(self):
+        cards = [
+            {"id": str(i), "name": "Card", "set_name": "Test"}
+            for i in range(3)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            store.set_activity_drop_channel(1, 123)
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            channel = Mock(spec=discord.TextChannel)
+            channel.id = 123
+            channel.send = AsyncMock(return_value=SimpleNamespace(id=42))
+            guild = SimpleNamespace(id=1, get_channel=Mock(return_value=channel))
+            try:
+                with patch.object(bot, "process_commands", new_callable=AsyncMock) as process, \
+                     patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                     patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                     patch("drop_bot.time.time", return_value=1000), \
+                     patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
+                    for content, user_id, is_bot in [("p!drop", 90, False), ("", 91, False), ("hello", 92, True)]:
+                        await bot.on_message(SimpleNamespace(
+                            content=content, author=SimpleNamespace(id=user_id, bot=is_bot), guild=guild,
+                        ))
+                    for user_id in range(1, 31):
+                        await bot.on_message(SimpleNamespace(
+                            content="hello", author=SimpleNamespace(id=user_id, bot=False), guild=guild,
+                        ))
+                    channel.send.assert_awaited_once()
+                    self.assertEqual(channel.send.await_args.args[0], "Activity drop!")
+                    self.assertIsInstance(channel.send.await_args.kwargs["view"], DropClaimView)
+                    drop = store.pending_drops(now=1000)[0]
+                    self.assertEqual((drop["channel_id"], drop["dropper_id"]), (123, 0))
+                    self.assertEqual(process.await_count, 32)
+            finally:
+                await bot.close()
+
+    async def test_activity_drop_configuration_checks_permissions(self):
+        store = Mock()
+        bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], store)
+        ctx = Mock()
+        ctx.guild.id = 1
+        ctx.send = AsyncMock()
+        channel = Mock(spec=discord.TextChannel)
+        channel.id = 123
+        channel.mention = "<#123>"
+        channel.permissions_for.return_value = SimpleNamespace(
+            view_channel=True, send_messages=True, attach_files=False,
+        )
+        try:
+            command = bot.get_command("set drop channel")
+            await command.callback(ctx, channel)
+            store.set_activity_drop_channel.assert_not_called()
+            channel.permissions_for.return_value.attach_files = True
+            await command.callback(ctx, channel)
+            store.set_activity_drop_channel.assert_called_once_with(1, 123)
+            self.assertTrue(command.checks)
+        finally:
+            await bot.close()
+
+    async def test_failed_activity_image_retries_without_consuming_progress(self):
+        cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            store.set_activity_drop_channel(1, 123)
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            channel = Mock(spec=discord.TextChannel)
+            channel.id = 123
+            channel.send = AsyncMock(return_value=SimpleNamespace(id=42))
+            message = SimpleNamespace(
+                content="hello", author=SimpleNamespace(id=1, bot=False),
+                guild=SimpleNamespace(id=1, get_channel=Mock(return_value=channel)),
+            )
+            try:
+                with patch.object(bot, "process_commands", new_callable=AsyncMock), \
+                     patch("drop_bot.ACTIVITY_MESSAGE_THRESHOLD", 1), \
+                     patch("drop_bot.time.time", return_value=1000), \
+                     patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                     patch("drop_bot.create_drop_image", side_effect=[OSError("bad image"), BytesIO(b"image")]), \
+                     patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
+                    await bot.on_message(message)
+                    self.assertIn("Couldn't load", channel.send.await_args.args[0])
+                    message.author.id = 2
+                    await bot.on_message(message)
+                    self.assertEqual(channel.send.await_args.args[0], "Activity drop!")
+                    self.assertEqual(len(store.pending_drops(now=1000)), 1)
+            finally:
+                await bot.close()
+
     async def test_real_contest_window_finishes_after_drop_expiry(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
         with tempfile.TemporaryDirectory() as directory:

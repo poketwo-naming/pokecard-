@@ -22,6 +22,12 @@ class DropLogicTests(unittest.TestCase):
         self.assertIsNone(choose_rated_card(cards, 0.13, {"rare": 1}))
         self.assertIsNotNone(choose_rated_card(cards, 0.12, {"rare": 1}))
 
+    def test_labeled_shiny_rated_card_is_rarer_than_its_published_rate(self):
+        cards = [{"id": "shiny", "name": "Eevee", "rarity": "Rare Shiny", "pull_rate": 4}]
+        self.assertIsNotNone(choose_rated_card(cards, 0.0049))
+        self.assertIsNone(choose_rated_card(cards, 0.005))
+        self.assertIsNone(choose_rated_card(cards, 0.0026, {"shiny": 1}))
+
     def test_wishlist_count_reduces_filler_and_mixed_card_selection(self):
         cards = [{"id": str(i), "rarity": "Common", "pull_rate": None} for i in range(5)]
         counts = {"0": 9}

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import random
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import discord
@@ -36,6 +37,9 @@ INVENTORY_DB_PATH = Path(
 )
 DROP_CLAIM_TIMEOUT_SECONDS = 60
 TRADE_TIMEOUT_SECONDS = 3600
+ACTIVITY_MESSAGE_THRESHOLD = 30
+ACTIVITY_USER_INTERVAL = 10
+ACTIVITY_DROP_INTERVAL = 5 * 60
 logger = logging.getLogger(__name__)
 
 
@@ -524,6 +528,7 @@ def create_bot(
 
     restored_drop_ids: set[str] = set()
     expiry_tasks: set[asyncio.Task[None]] = set()
+    activity_locks: dict[int, asyncio.Lock] = {}
 
     def schedule_expiry(
         drop_id: str,
@@ -544,6 +549,79 @@ def create_bot(
                 logger.error("Expiry failed for drop %s", drop_id, exc_info=completed.exception())
 
         task.add_done_callback(expiry_done)
+
+    async def publish_drop(
+        channel_id: int, send: Callable[..., Awaitable[discord.Message]],
+        cards: list[dict[str, Any]], dropper_id: int,
+        content: str, mentioned_users: list[int],
+    ) -> bool:
+        try:
+            image = await asyncio.to_thread(create_drop_image, cards)
+        except (requests.RequestException, OSError, ValueError) as error:
+            await send(f"Couldn't load the card images for this drop: {error}")
+            return False
+
+        expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
+        drop_id = store.create_drop(channel_id, cards, expires_at, dropper_id)
+        view = DropClaimView(store, drop_id, cards, expires_at, dropper_id=dropper_id)
+        users = store.wishlist_notification_users([str(card["id"]) for card in cards])
+        chunks = [users[index:index + 80] for index in range(0, len(users), 80)]
+        try:
+            for chunk in chunks[:-1]:
+                await send(
+                    "A card from your wishlist is dropping: " + ", ".join(f"<@{user_id}>" for user_id in chunk),
+                    allowed_mentions=discord.AllowedMentions(
+                        everyone=False, roles=False,
+                        users=[discord.Object(id=user_id) for user_id in chunk],
+                        replied_user=False,
+                    ),
+                )
+            last_chunk = chunks[-1] if chunks else []
+            if last_chunk:
+                content += "\nA card from your wishlist is dropping: " + ", ".join(
+                    f"<@{user_id}>" for user_id in last_chunk
+                )
+            message = await send(
+                content, file=discord.File(image, filename="drop.png"), view=view,
+                allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=False,
+                    users=[discord.Object(id=user_id) for user_id in [*mentioned_users, *last_chunk]],
+                    replied_user=False,
+                ),
+            )
+        except discord.HTTPException:
+            store.remove_drop(drop_id)
+            raise
+        expires_at = math.ceil(time.time() + DROP_CLAIM_TIMEOUT_SECONDS)
+        view.expires_at = expires_at
+        store.set_drop_message(drop_id, message.id, expires_at)
+        schedule_expiry(drop_id, message, expires_at, view)
+        return True
+
+    @bot.event
+    async def on_message(message: discord.Message) -> None:
+        if message.author.bot:
+            return
+        try:
+            if message.guild and message.content.strip() and not message.content.lower().startswith("p!"):
+                guild_id = message.guild.id
+                lock = activity_locks.setdefault(guild_id, asyncio.Lock())
+                async with lock:
+                    channel_id = store.record_activity(
+                        guild_id, message.author.id, int(time.time()),
+                        ACTIVITY_MESSAGE_THRESHOLD, ACTIVITY_USER_INTERVAL, ACTIVITY_DROP_INTERVAL,
+                    )
+                    if channel_id is not None:
+                        channel = message.guild.get_channel(channel_id)
+                        if not isinstance(channel, discord.TextChannel):
+                            logger.error("Activity drop channel %s is unavailable in guild %s", channel_id, guild_id)
+                        else:
+                            counts = store.wishlist_counts()
+                            cards = draw_mixed_drop(sets, wishlist_counts=counts)
+                            if await publish_drop(channel.id, channel.send, list(cards), 0, "Activity drop!", []):
+                                store.finish_activity_drop(guild_id, int(time.time()))
+        finally:
+            await bot.process_commands(message)
 
     @bot.event
     async def on_ready() -> None:
@@ -698,6 +776,36 @@ def create_bot(
         enabled = store.toggle_wishlist_notifications(ctx.author.id)
         await ctx.send(f"Wishlist drop notifications are now {'on' if enabled else 'off'}.")
 
+    @bot.group(name="set", invoke_without_command=True)
+    async def set_settings(ctx: commands.Context) -> None:
+        await ctx.send("Use `p!set drop channel #channel` to configure activity drops.")
+
+    @set_settings.group(name="drop", invoke_without_command=True)
+    async def set_drop(ctx: commands.Context) -> None:
+        await ctx.send("Use `p!set drop channel #channel` to configure activity drops.")
+
+    @set_drop.command(name="channel")
+    @commands.guild_only()
+    @commands.has_guild_permissions(manage_guild=True)
+    async def set_drop_channel(ctx: commands.Context, channel: discord.TextChannel) -> None:
+        permissions = channel.permissions_for(ctx.guild.me)
+        if not (permissions.view_channel and permissions.send_messages and permissions.attach_files):
+            await ctx.send("I need permission to view, send messages, and attach files in that channel.")
+            return
+        store.set_activity_drop_channel(ctx.guild.id, channel.id)
+        await ctx.send(f"Activity drops will appear in {channel.mention}.")
+
+    @set_drop_channel.error
+    async def set_drop_channel_error(ctx: commands.Context, error: commands.CommandError) -> None:
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("You need the Manage Server permission to configure activity drops.")
+        elif isinstance(error, commands.NoPrivateMessage):
+            await ctx.send("Activity drops can only be configured in a server.")
+        elif isinstance(error, (commands.MissingRequiredArgument, commands.BadArgument)):
+            await ctx.send("Use `p!set drop channel #channel` with a server text channel.")
+        else:
+            raise error
+
     @bot.command(name="drop", aliases=["d"])
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
         retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
@@ -718,46 +826,10 @@ def create_bot(
             cards = (draw_mixed_drop(sets, wishlist_counts=counts)
                      if counts else draw_mixed_drop(sets))
         cards = [{**card, "set_name": card["set_name"]} for card in cards]
-        try:
-            image = await asyncio.to_thread(create_drop_image, cards)
-        except (requests.RequestException, OSError, ValueError) as error:
-            await ctx.send(f"Couldn't load the card images for this drop: {error}")
-            return
-
-        expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
-        drop_id = store.create_drop(ctx.channel.id, cards, expires_at, ctx.author.id)
-        view = DropClaimView(store, drop_id, cards, expires_at, dropper_id=ctx.author.id)
-        users = store.wishlist_notification_users([str(card["id"]) for card in cards])
-        # Keep each message below Discord's mention and content limits.
-        chunks = [users[index:index + 80] for index in range(0, len(users), 80)]
-        for chunk in chunks[:-1]:
-            await ctx.send(
-                "A card from your wishlist is dropping: " + ", ".join(f"<@{user_id}>" for user_id in chunk),
-                allowed_mentions=discord.AllowedMentions(
-                    everyone=False, roles=False,
-                    users=[discord.Object(id=user_id) for user_id in chunk],
-                    replied_user=False,
-                ),
-            )
-        last_chunk = chunks[-1] if chunks else []
-        content = f"{ctx.author.mention} dropped these cards!"
-        if last_chunk:
-            content += "\nA card from your wishlist is dropping: " + ", ".join(
-                f"<@{user_id}>" for user_id in last_chunk
-            )
-        allowed_users = [ctx.author.id, *last_chunk]
-        message = await ctx.send(
-            content, file=discord.File(image, filename="drop.png"), view=view,
-            allowed_mentions=discord.AllowedMentions(
-                everyone=False, roles=False,
-                users=[discord.Object(id=user_id) for user_id in allowed_users],
-                replied_user=False,
-            ),
+        await publish_drop(
+            ctx.channel.id, ctx.send, cards, ctx.author.id,
+            f"{ctx.author.mention} dropped these cards!", [ctx.author.id],
         )
-        expires_at = math.ceil(time.time() + DROP_CLAIM_TIMEOUT_SECONDS)
-        view.expires_at = expires_at
-        store.set_drop_message(drop_id, message.id, expires_at)
-        schedule_expiry(drop_id, message, expires_at, view)
 
     @bot.command(name="inv", aliases=["inventory"])
     async def inventory(ctx: commands.Context) -> None:

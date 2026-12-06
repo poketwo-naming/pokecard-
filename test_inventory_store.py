@@ -37,6 +37,22 @@ class InventoryStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_activity_progress_throttling_and_cooldown_survive_restart(self):
+        self.assertIsNone(self.store.record_activity(1, 1, 100, 2, 10, 300))
+        self.store.set_activity_drop_channel(1, 123)
+        self.assertIsNone(self.store.record_activity(1, 1, 100, 2, 10, 300))
+        self.assertIsNone(self.store.record_activity(1, 1, 109, 2, 10, 300))
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        self.assertEqual(restarted.record_activity(1, 1, 110, 2, 10, 300), 123)
+        restarted.finish_activity_drop(1, 110)
+        self.assertIsNone(restarted.record_activity(1, 2, 111, 2, 10, 300))
+        self.assertIsNone(restarted.record_activity(1, 3, 112, 2, 10, 300))
+        self.assertEqual(restarted.record_activity(1, 3, 410, 2, 10, 300), 123)
+        restarted.set_activity_drop_channel(1, 456)
+        self.assertEqual(restarted.record_activity(1, 4, 411, 2, 10, 300), 456)
+        self.assertIsNone(restarted.record_activity(2, 4, 411, 2, 10, 300))
+
     def test_each_copy_gets_a_unique_code_and_claims_persist(self):
         first_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         second_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)

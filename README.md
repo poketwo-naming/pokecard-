@@ -148,17 +148,30 @@ inventories and cooldowns survive restarts and redeploys. Cooldowns that were
 only in memory before this update cannot be recovered, but existing daily
 claim times are retained.
 
+Server administrators with Manage Server can enable activity drops with
+`p!set drop channel #channel`. Messages in any channel in that server count,
+except bot messages, empty messages, and `p!` commands. Each user contributes
+at most one message every 10 seconds. After 30 counted messages, a drop is
+posted in the configured channel, with at least five minutes between activity
+drops. Progress and the channel setting survive restarts. Activity drops have
+the same claim buttons, expiry, and wishlist notifications as normal drops,
+but no dropper priority or personal drop cooldown.
+
 Each mixed-drop slot rolls a rarity: common 60%, uncommon 22%, rare 10%,
-ex/GX/V and similar 5%, full-art ex/GX and similar 2%, rainbow 0.6%,
-illustration/full-art rare 0.3%, and gold/hyper rare 0.1%. These are bot
-weights before wishlist adjustments, not published pack odds. Available weights are renormalized when a
+ex/GX/V and similar 1.5%, full-art ex/GX and similar 0.8%, rainbow 0.4%,
+illustration/full-art rare 0.2%, gold/hyper rare 0.08%, and shiny 0.02%.
+Both activity and `p!drop` use these existing bot weights; they are
+renormalized, not exact percentages or published pack odds. Available weights are renormalized when a
 rarity is unavailable among eligible sets; cards are chosen randomly within
 the selected rarity. The catalog's rarity labels do not distinguish every
 artwork variant, so secret rares are treated as full-art rares, and cards with
-missing or unrecognized rarity are treated as rare.
+missing or unrecognized rarity are treated as rare. Cards labeled shiny,
+shining, radiant, or amazing use the shiny weight; artwork without such a
+label cannot be identified as shiny from the catalog.
 
 Named-set drops retain their published per-card rates: a card listed as
-`1 in N` has a `1/N` hit chance per command before wishlist adjustments, with the remaining slots filled by
+`1 in N` has a `1/N` hit chance per command before wishlist adjustments;
+labeled shiny cards have 2% of that hit chance. The remaining slots are filled by
 cards without a rate where available.
 
 ### Run the Script

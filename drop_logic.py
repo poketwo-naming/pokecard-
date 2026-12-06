@@ -103,7 +103,7 @@ def choose_rated_card(
 
     cumulative_probability = 0.0
     for card in rated_cards:
-        cumulative_probability += 1 / card["pull_rate"] / (
+        cumulative_probability += (SHINY_WEIGHT if is_shiny(card) else 1) / card["pull_rate"] / (
             1 + (wishlist_counts or {}).get(str(card.get("id")), 0)
         )
         if roll < cumulative_probability:

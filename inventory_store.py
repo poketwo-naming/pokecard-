@@ -142,6 +142,18 @@ class InventoryStore:
                     owner_id INTEGER PRIMARY KEY,
                     notifications INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS activity_drop_settings (
+                    guild_id INTEGER PRIMARY KEY,
+                    channel_id INTEGER NOT NULL,
+                    message_count INTEGER NOT NULL DEFAULT 0,
+                    last_drop INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS activity_drop_users (
+                    guild_id INTEGER NOT NULL REFERENCES activity_drop_settings(guild_id) ON DELETE CASCADE,
+                    user_id INTEGER NOT NULL,
+                    last_message INTEGER NOT NULL,
+                    PRIMARY KEY(guild_id, user_id)
+                );
                 CREATE TABLE IF NOT EXISTS card_drops (
                     card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
                     dropper_id INTEGER NOT NULL
@@ -254,6 +266,59 @@ class InventoryStore:
                 ON CONFLICT(card_id) DO UPDATE SET
                     print_count = MAX(print_count, excluded.print_count)
                 """
+            )
+
+    def set_activity_drop_channel(self, guild_id: int, channel_id: int) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO activity_drop_settings(guild_id, channel_id)
+                   VALUES (?, ?)
+                   ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id""",
+                (guild_id, channel_id),
+            )
+
+    def record_activity(
+        self, guild_id: int, user_id: int, now: int, threshold: int,
+        user_interval: int, drop_interval: int,
+    ) -> int | None:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            setting = connection.execute(
+                "SELECT channel_id, message_count, last_drop FROM activity_drop_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+            if setting is None:
+                return None
+            previous = connection.execute(
+                "SELECT last_message FROM activity_drop_users WHERE guild_id = ? AND user_id = ?",
+                (guild_id, user_id),
+            ).fetchone()
+            if previous is not None and now - previous["last_message"] < user_interval:
+                return None
+            connection.execute(
+                "DELETE FROM activity_drop_users WHERE guild_id = ? AND last_message <= ?",
+                (guild_id, now - user_interval),
+            )
+            connection.execute(
+                """INSERT INTO activity_drop_users(guild_id, user_id, last_message)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(guild_id, user_id) DO UPDATE SET last_message = excluded.last_message""",
+                (guild_id, user_id, now),
+            )
+            count = min(threshold, setting["message_count"] + 1)
+            connection.execute(
+                "UPDATE activity_drop_settings SET message_count = ? WHERE guild_id = ?",
+                (count, guild_id),
+            )
+            if count >= threshold and (not setting["last_drop"] or now - setting["last_drop"] >= drop_interval):
+                return setting["channel_id"]
+            return None
+
+    def finish_activity_drop(self, guild_id: int, now: int) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE activity_drop_settings SET message_count = 0, last_drop = ? WHERE guild_id = ?",
+                (now, guild_id),
             )
 
     def create_drop(
