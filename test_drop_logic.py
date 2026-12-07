@@ -175,6 +175,17 @@ class DropLogicTests(unittest.TestCase):
                 },
                 "full_art_rare",
             ),
+            (
+                {
+                    "id": "ja-7",
+                    "name": "Incandescent Arcana",
+                    "image_url": (
+                        "https://cardcodex.com/altaria-swsh11a_ja-74-"
+                        "character-rare-from-incandescent-arcana-set.png"
+                    ),
+                },
+                "full_art_rare",
+            ),
             ({"rarity": "Mega Hyper Rare"}, "gold"),
             ({"rarity": None}, "rare"),
         ]

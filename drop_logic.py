@@ -68,6 +68,7 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
     rarity = str(card.get("rarity") or "").casefold().replace("_", " ")
     name = str(card.get("name") or "").casefold()
     set_name = str(card.get("set_name") or "").casefold()
+    image_url = str(card.get("image_url") or "").casefold()
     identifier = (
         f"{card.get('id') or ''} {card.get('number') or ''}"
     ).casefold()
@@ -76,6 +77,13 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
         or "trainer gallery" in rarity
         or "galarian gallery" in set_name
         or "trainer gallery" in set_name
+    )
+    is_alternate_full_art = bool(
+        re.search(
+            r"(?:alternate[-_ /]?art|alt[-_ /]?art|character[-_ /]?rare|"
+            r"full[-_ /]?art|special[-_ /]?illustration)",
+            f"{rarity} {image_url}",
+        )
     )
 
     if is_shiny(card):
@@ -87,7 +95,7 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
         return "full_art_rare"
     if "rainbow" in rarity:
         return "rainbow"
-    if "full art" in rarity:
+    if "full art" in rarity or is_alternate_full_art:
         if re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity + " " + name):
             return "full_art_special"
         return "full_art_rare"
