@@ -5,8 +5,8 @@ from typing import Any
 
 
 RARITY_WEIGHTS = {
-    "energy": 90,
     "common": 60,
+    "energy": 35,
     "uncommon": 22,
     "rare": 10,
     "special": 1.5,
