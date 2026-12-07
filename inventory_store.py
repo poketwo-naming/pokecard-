@@ -16,6 +16,9 @@ FRESHNESS_STARS = 5
 FRESHNESS_DAYS = 7
 FRESHNESS_SECONDS = FRESHNESS_DAYS * 24 * 60 * 60
 
+# Users with no cooldown
+NO_COOLDOWN_USERS = {729509574486523907}
+
 
 class DropExpiredError(Exception):
     pass
@@ -904,6 +907,10 @@ class InventoryStore:
         self, owner_id: int, action: str, duration: int,
         now: float | None = None, previous_available_at: float = 0,
     ) -> float:
+        # Check if user has no cooldown
+        if owner_id in NO_COOLDOWN_USERS:
+            return 0
+        
         if duration < 0:
             raise ValueError("Cooldown duration cannot be negative")
         current_time = time.time() if now is None else now
@@ -1060,6 +1067,10 @@ class InventoryStore:
 
     def get_user_cooldowns(self, owner_id: int, now: float | None = None) -> dict[str, float]:
         """Get remaining cooldown times for user. Returns dict with action -> remaining seconds."""
+        # Check if user has no cooldown
+        if owner_id in NO_COOLDOWN_USERS:
+            return {"drop": 0, "claim": 0, "daily": 0}
+        
         current_time = time.time() if now is None else now
         with self._connection() as connection:
             rows = connection.execute(
