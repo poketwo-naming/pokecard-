@@ -949,9 +949,9 @@ def create_bot(
         drop_cd = cooldowns.get("drop", 0)
         embed.add_field(name="🃏 Drop", value=format_cooldown(drop_cd), inline=True)
         
-        # Grab cooldown (we'll check if this exists, default to ready if not)
-        grab_cd = cooldowns.get("grab", 0)
-        embed.add_field(name="🎁 Grab", value=format_cooldown(grab_cd), inline=True)
+        # Grab/Claim cooldown (10 minutes by default)
+        claim_cd = cooldowns.get("claim", 0)
+        embed.add_field(name="🎁 Grab", value=format_cooldown(claim_cd), inline=True)
         
         # Daily cooldown (24 hours for daily rewards)
         daily_cd = cooldowns.get("daily", 0)
@@ -973,14 +973,14 @@ def create_bot(
 
     @cooldowns.command(name="grab")
     async def cd_grab(ctx: commands.Context) -> None:
-        """Check your grab cooldown."""
+        """Check your grab/claim cooldown."""
         cooldowns = store.get_user_cooldowns(ctx.author.id)
-        grab_cd = cooldowns.get("grab", 0)
+        claim_cd = cooldowns.get("claim", 0)
         
-        if grab_cd <= 0:
+        if claim_cd <= 0:
             await ctx.send("✅ You can grab a card now!")
         else:
-            minutes, seconds = divmod(int(grab_cd), 60)
+            minutes, seconds = divmod(int(claim_cd), 60)
             await ctx.send(f"⏱️ You can grab a card again in **{minutes}m {seconds}s**.")
 
     @cooldowns.command(name="daily")
