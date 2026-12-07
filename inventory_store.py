@@ -58,6 +58,10 @@ class InsufficientItemsError(Exception):
     pass
 
 
+class MarketListingNotFoundError(Exception):
+    pass
+
+
 class InventoryStore:
     def __init__(self, path: Path):
         self.path = path
@@ -168,9 +172,19 @@ class InventoryStore:
                     owner_id INTEGER PRIMARY KEY,
                     pokedollars INTEGER NOT NULL DEFAULT 0,
                     sleeves INTEGER NOT NULL DEFAULT 0,
+                    golden_bottle_caps INTEGER NOT NULL DEFAULT 0,
                     last_daily INTEGER NOT NULL DEFAULT 0,
                     daily_streak INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS market_listings (
+                    card_code TEXT PRIMARY KEY,
+                    seller_id INTEGER NOT NULL,
+                    currency TEXT NOT NULL CHECK(currency IN ('pd', 'gbc')),
+                    price INTEGER NOT NULL CHECK(price > 0),
+                    listed_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS market_listed_idx
+                    ON market_listings(listed_at, card_code);
                 CREATE TABLE IF NOT EXISTS card_sleeves (
                     card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
                     has_sleeve INTEGER NOT NULL DEFAULT 0,
@@ -268,6 +282,14 @@ class InventoryStore:
             if "role_id" not in activity_columns:
                 connection.execute(
                     "ALTER TABLE activity_drop_settings ADD COLUMN role_id INTEGER"
+                )
+            user_item_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(user_items)")
+            }
+            if "golden_bottle_caps" not in user_item_columns:
+                connection.execute(
+                    "ALTER TABLE user_items ADD COLUMN golden_bottle_caps INTEGER NOT NULL DEFAULT 0"
                 )
 
             connection.execute(
@@ -1025,16 +1047,21 @@ class InventoryStore:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT pokedollars, sleeves, last_daily, daily_streak
+                SELECT pokedollars, sleeves, golden_bottle_caps,
+                       last_daily, daily_streak
                 FROM user_items WHERE owner_id = ?
                 """,
                 (owner_id,),
             ).fetchone()
         if not row:
-            return {"pokedollars": 0, "sleeves": 0, "last_daily": 0, "daily_streak": 0}
+            return {
+                "pokedollars": 0, "sleeves": 0, "golden_bottle_caps": 0,
+                "last_daily": 0, "daily_streak": 0,
+            }
         return dict(row)
 
     def set_user_items(self, owner_id: int, pokedollars: int | None = None, sleeves: int | None = None,
+                       golden_bottle_caps: int | None = None,
                        last_daily: int | None = None, daily_streak: int | None = None) -> None:
         with self._connection() as connection:
             current = self.get_user_items(owner_id)
@@ -1042,6 +1069,8 @@ class InventoryStore:
                 pokedollars = current["pokedollars"]
             if sleeves is None:
                 sleeves = current["sleeves"]
+            if golden_bottle_caps is None:
+                golden_bottle_caps = current["golden_bottle_caps"]
             if last_daily is None:
                 last_daily = current["last_daily"]
             if daily_streak is None:
@@ -1049,16 +1078,184 @@ class InventoryStore:
             
             connection.execute(
                 """
-                INSERT INTO user_items(owner_id, pokedollars, sleeves, last_daily, daily_streak)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO user_items(
+                    owner_id, pokedollars, sleeves, golden_bottle_caps,
+                    last_daily, daily_streak
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(owner_id) DO UPDATE SET
                     pokedollars = excluded.pokedollars,
                     sleeves = excluded.sleeves,
+                    golden_bottle_caps = excluded.golden_bottle_caps,
                     last_daily = excluded.last_daily,
                     daily_streak = excluded.daily_streak
                 """,
-                (owner_id, pokedollars, sleeves, last_daily, daily_streak),
+                (
+                    owner_id, pokedollars, sleeves, golden_bottle_caps,
+                    last_daily, daily_streak,
+                ),
             )
+
+    def add_market_listing(
+        self, owner_id: int, card_code: str, currency: str, price: int,
+        now: int | None = None,
+    ) -> dict[str, Any]:
+        if currency not in {"pd", "gbc"}:
+            raise ValueError("Market currency must be PD or golden bottle caps")
+        if price < 1:
+            raise ValueError("Market price must be at least 1")
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            card = connection.execute(
+                "SELECT * FROM inventory WHERE LOWER(card_code) = LOWER(?)",
+                (card_code,),
+            ).fetchone()
+            if card is None:
+                raise ValueError("Card not found")
+            if card["owner_id"] != owner_id:
+                raise ValueError("That's not your card")
+            if connection.execute(
+                "SELECT 1 FROM market_listings WHERE card_code = ?",
+                (card["card_code"],),
+            ).fetchone():
+                raise ValueError("That card is already on the market")
+            pending_trades = connection.execute(
+                """
+                SELECT initiator_cards_json, responder_cards_json
+                FROM trades
+                WHERE status = 'pending' AND expires_at > ?
+                  AND (initiator_id = ? OR responder_id = ?)
+                """,
+                (current_time, owner_id, owner_id),
+            ).fetchall()
+            for trade in pending_trades:
+                offered = json.loads(trade["initiator_cards_json"])
+                offered += json.loads(trade["responder_cards_json"])
+                if card["card_code"] in offered:
+                    raise ValueError("That card is currently in an active trade")
+            connection.execute(
+                """
+                INSERT INTO market_listings(card_code, seller_id, currency, price, listed_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (card["card_code"], owner_id, currency, price, current_time),
+            )
+            connection.execute(
+                "UPDATE inventory SET owner_id = 0 WHERE card_code = ?",
+                (card["card_code"],),
+            )
+            return {
+                **dict(card), "seller_id": owner_id,
+                "currency": currency, "price": price,
+            }
+
+    def market_page(self, page: int) -> tuple[int, list[dict[str, Any]]]:
+        if page < 1:
+            raise ValueError("Page numbers start at 1")
+        offset = (page - 1) * PAGE_SIZE
+        with self._connection() as connection:
+            total = connection.execute(
+                "SELECT COUNT(*) FROM market_listings"
+            ).fetchone()[0]
+            rows = connection.execute(
+                """
+                SELECT i.*, m.seller_id, m.currency, m.price, m.listed_at
+                FROM market_listings m
+                JOIN inventory i ON i.card_code = m.card_code
+                WHERE i.owner_id = 0
+                ORDER BY m.listed_at DESC, m.card_code
+                LIMIT ? OFFSET ?
+                """,
+                (PAGE_SIZE, offset),
+            ).fetchall()
+        return total, [dict(row) for row in rows]
+
+    def market_listing(self, card_code: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT i.*, m.seller_id, m.currency, m.price, m.listed_at,
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve,
+                       cs.preserved_freshness
+                FROM market_listings m
+                JOIN inventory i ON i.card_code = m.card_code
+                LEFT JOIN card_sleeves cs ON cs.card_code = m.card_code
+                WHERE LOWER(m.card_code) = LOWER(?) AND i.owner_id = 0
+                """,
+                (card_code,),
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["freshness_stars"] = self.card_freshness(result["card_code"])
+        return result
+
+    def buy_market_listing(
+        self, buyer_id: int, card_code: str
+    ) -> dict[str, Any]:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            listing = connection.execute(
+                """
+                SELECT i.*, m.seller_id, m.currency, m.price
+                FROM market_listings m
+                JOIN inventory i ON i.card_code = m.card_code
+                WHERE LOWER(m.card_code) = LOWER(?)
+                """,
+                (card_code,),
+            ).fetchone()
+            if listing is None or listing["owner_id"] != 0:
+                raise MarketListingNotFoundError("That card is no longer on the market")
+            if listing["seller_id"] == buyer_id:
+                raise ValueError("You can't buy your own market listing")
+            balance_column = (
+                "pokedollars" if listing["currency"] == "pd"
+                else "golden_bottle_caps"
+            )
+            buyer = connection.execute(
+                f"SELECT {balance_column} AS balance FROM user_items WHERE owner_id = ?",
+                (buyer_id,),
+            ).fetchone()
+            balance = buyer["balance"] if buyer else 0
+            if balance < listing["price"]:
+                label = "PD" if listing["currency"] == "pd" else "Golden Bottle Caps"
+                raise InsufficientItemsError(
+                    f"You need {listing['price']} {label}, but only have {balance}."
+                )
+            connection.execute(
+                f"""
+                UPDATE user_items SET {balance_column} = {balance_column} - ?
+                WHERE owner_id = ?
+                """,
+                (listing["price"], buyer_id),
+            )
+            seller = connection.execute(
+                "SELECT 1 FROM user_items WHERE owner_id = ?",
+                (listing["seller_id"],),
+            ).fetchone()
+            if seller:
+                connection.execute(
+                    f"""
+                    UPDATE user_items SET {balance_column} = {balance_column} + ?
+                    WHERE owner_id = ?
+                    """,
+                    (listing["price"], listing["seller_id"]),
+                )
+            else:
+                connection.execute(
+                    f"INSERT INTO user_items(owner_id, {balance_column}) VALUES (?, ?)",
+                    (listing["seller_id"], listing["price"]),
+                )
+            connection.execute(
+                "UPDATE inventory SET owner_id = ? WHERE card_code = ?",
+                (buyer_id, listing["card_code"]),
+            )
+            connection.execute(
+                "DELETE FROM market_listings WHERE card_code = ?",
+                (listing["card_code"],),
+            )
+            return dict(listing)
 
     def add_sleeve(self, card_code: str, now: int | None = None) -> bool:
         """Add a sleeve to a card and preserve its current freshness."""

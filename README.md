@@ -92,6 +92,14 @@ not the number of copies owned.
 Use `p!wishlist add <Pokémon name>` (or `p!wl add`) to add a wishlist card.
 Include its collector number, such as `p!wl add Pikachu 104/495`, to narrow the
 results to the requested print.
+
+List an owned card globally with `p!add market <cardcode> <price>`, using a
+price such as `500pd`, `2gbc`, or `2 Golden Bottle Caps`. Golden Bottle Caps are
+shown in `p!inv` but currently cannot be obtained. View all active listings
+with `p!market` (or `p!market 2`), inspect one with `p!v market <cardcode>` /
+`p!v m <cardcode>`, and purchase with `p!market buy <cardcode>`. Purchases use
+a confirmation prompt and the selected currency is transferred atomically
+from buyer to seller.
 Successful claims are announced publicly in the channel. Drops expire after
 one minute, and their buttons are removed automatically. If the bot is offline
 at expiry, it removes the buttons when it reconnects. Each user can run

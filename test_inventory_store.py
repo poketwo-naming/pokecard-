@@ -9,6 +9,7 @@ from inventory_store import (
     CardClaimCooldownError,
     ClaimContestClosedError,
     DropExpiredError,
+    InsufficientItemsError,
     InventoryStore,
     WishlistDuplicateError,
     WishlistFullError,
@@ -53,6 +54,55 @@ class InventoryStoreTests(unittest.TestCase):
         restarted.set_activity_drop_channel(1, 456)
         self.assertEqual(restarted.record_activity(1, 4, 411, 2, 10, 300), 456)
         self.assertIsNone(restarted.record_activity(2, 4, 411, 2, 10, 300))
+
+    def test_market_listing_and_pd_purchase_transfer_card_and_payment(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.add_sleeve(card["card_code"], now=10)
+        self.store.set_user_items(43, pokedollars=500)
+
+        listing = self.store.add_market_listing(
+            42, card["card_code"], "pd", 300, now=20
+        )
+
+        self.assertEqual(self.store.inventory_page(42, 1)[0], 0)
+        self.assertEqual(listing["price"], 300)
+        detail = self.store.market_listing(card["card_code"])
+        self.assertTrue(detail["has_sleeve"])
+        self.assertEqual(detail["freshness_stars"], 5)
+
+        self.store.buy_market_listing(43, card["card_code"])
+
+        self.assertEqual(self.store.market_page(1)[0], 0)
+        self.assertEqual(
+            self.store.card_detail(card["card_code"])["owner_id"], 43
+        )
+        self.assertEqual(self.store.get_user_items(43)["pokedollars"], 200)
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 300)
+
+    def test_market_rejects_insufficient_golden_bottle_caps(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.add_market_listing(
+            42, card["card_code"], "gbc", 2, now=20
+        )
+        self.store.set_user_items(43, golden_bottle_caps=1)
+
+        with self.assertRaises(InsufficientItemsError):
+            self.store.buy_market_listing(43, card["card_code"])
+
+        self.assertEqual(self.store.market_listing(card["card_code"])["seller_id"], 42)
+        self.assertEqual(
+            self.store.get_user_items(43)["golden_bottle_caps"], 1
+        )
 
     def test_activity_drop_role_persists_with_settings(self):
         self.assertFalse(self.store.set_activity_drop_role(1, 42))

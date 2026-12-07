@@ -23,6 +23,7 @@ from inventory_store import (
     DropExpiredError,
     InsufficientItemsError,
     InventoryStore,
+    MarketListingNotFoundError,
     TradeExpiredError,
     TradeNotFoundError,
     WishlistDuplicateError,
@@ -71,6 +72,50 @@ def create_inventory_embed(
 def card_label(card: dict[str, Any]) -> str:
     number = f" #{card['number']}" if card.get("number") else ""
     return f"{card['name']} · {card['set_name']}{number}"
+
+
+def market_price(card: dict[str, Any]) -> str:
+    if card["currency"] == "pd":
+        return f"💰 {card['price']} PD"
+    return f"🟡 {card['price']} Golden Bottle Cap{'s' if card['price'] != 1 else ''}"
+
+
+def parse_market_price(parts: list[str]) -> tuple[str, int]:
+    text = " ".join(parts).strip().casefold()
+    match = re.fullmatch(
+        r"(\d+)\s*(pd|gbc|gbcs|golden\s*bottle\s*cap(?:s)?)",
+        text,
+    )
+    if not match:
+        raise ValueError(
+            "Use a price such as `100pd`, `3gbc`, or `3 Golden Bottle Caps`."
+        )
+    amount = int(match.group(1))
+    if amount < 1:
+        raise ValueError("The market price must be at least 1.")
+    return ("pd" if match.group(2) == "pd" else "gbc", amount)
+
+
+def market_listing_embed(card: dict[str, Any]) -> discord.Embed:
+    stars = "⭐" * card["freshness_stars"]
+    stars += "☆" * (5 - card["freshness_stars"])
+    embed = discord.Embed(
+        title=f"{card['name']} · Market",
+        description=market_price(card),
+        color=discord.Color.gold(),
+    )
+    embed.add_field(name="Set", value=card["set_name"], inline=True)
+    embed.add_field(name="Rarity", value=card.get("rarity") or "Unknown", inline=True)
+    embed.add_field(name="Freshness", value=stars, inline=True)
+    embed.add_field(
+        name="Sleeve", value="✨ Slay sleeve" if card["has_sleeve"] else "None",
+        inline=True,
+    )
+    embed.add_field(name="Card Code", value=f"`{card['card_code']}`", inline=True)
+    embed.add_field(name="Seller", value=f"<@{card['seller_id']}>", inline=True)
+    if card.get("image_url"):
+        embed.set_image(url=card["image_url"])
+    return embed
 
 
 def search_wishlist_cards(
@@ -255,6 +300,58 @@ class ReleaseConfirmView(discord.ui.View):
             content="Release cancelled. Your cards were not changed.",
             embed=None,
             view=None,
+        )
+        self.stop()
+
+
+class MarketBuyConfirmView(discord.ui.View):
+    def __init__(
+        self, owner_id: int, store: InventoryStore, listing: dict[str, Any]
+    ):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.store = store
+        self.listing = listing
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who requested this purchase can confirm it.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Buy", style=discord.ButtonStyle.success)
+    async def confirm(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        try:
+            purchased = self.store.buy_market_listing(
+                self.owner_id, self.listing["card_code"]
+            )
+        except (MarketListingNotFoundError, InsufficientItemsError, ValueError) as error:
+            await interaction.response.edit_message(
+                content=str(error), embed=None, view=None
+            )
+            self.stop()
+            return
+        await interaction.response.edit_message(
+            content=(
+                f"Purchased **{purchased['name']}** (`{purchased['card_code']}`) "
+                f"for {market_price(purchased)}."
+            ),
+            embed=None,
+            view=None,
+        )
+        self.stop()
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await interaction.response.edit_message(
+            content="Market purchase cancelled.", embed=None, view=None
         )
         self.stop()
 
@@ -614,6 +711,19 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
         cards = card_set.get("cards")
         if not isinstance(cards, list) or not cards:
             raise ValueError(f"Set {card_set.get('name')!r} must contain cards")
+        cards[:] = [
+            card
+            for card in cards
+            if "logo" not in str(card.get("name") or "").casefold()
+            and not re.search(
+                r"(?:branding|[/_-]logo(?:[/_.-]|$))",
+                str(card.get("image_url") or ""),
+                re.IGNORECASE,
+            )
+        ]
+        if not cards:
+            sets.remove(card_set)
+            continue
         for card in cards:
             rate = card.get("pull_rate")
             if rate is not None and (not isinstance(rate, int) or rate < 1):
@@ -627,6 +737,8 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
                 )
             card["set_name"] = source_set_name
         choose_rated_card(cards, 0)
+    if not sets:
+        raise ValueError(f"{path} must contain at least one set with cards")
     return sets
 
 
@@ -789,8 +901,19 @@ def create_bot(
             await ctx.send(message.rstrip(", "))
 
     @bot.command(name="v", aliases=["view"])
-    async def view_card(ctx: commands.Context, card_code: str) -> None:
+    async def view_card(ctx: commands.Context, *arguments: str) -> None:
         """View detailed information about a claimed card, including its freshness."""
+        if len(arguments) == 2 and arguments[0].casefold() in {"m", "market"}:
+            listing = store.market_listing(arguments[1])
+            if listing is None:
+                await ctx.send("That card is not on the market.")
+                return
+            await ctx.send(embed=market_listing_embed(listing))
+            return
+        if len(arguments) != 1:
+            await ctx.send("Use `p!v <cardcode>` or `p!v market <cardcode>`.")
+            return
+        card_code = arguments[0]
         detail = store.card_detail(card_code)
         if not detail:
             await ctx.send("Card not found.")
@@ -1035,6 +1158,11 @@ def create_bot(
         )
         embed.add_field(name="Pokédollars", value=f"💰 {items['pokedollars']} PD", inline=False)
         embed.add_field(name="Sleeves", value=f"🛡️ {items['sleeves']}", inline=False)
+        embed.add_field(
+            name="Golden Bottle Caps",
+            value=f"🟡 {items['golden_bottle_caps']}",
+            inline=False,
+        )
         await ctx.send(embed=embed)
 
     @bot.group(name="cd", invoke_without_command=True)
@@ -1267,12 +1395,39 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="add")
-    async def add_item(ctx: commands.Context, item_type: str, card_code: str) -> None:
+    async def add_item(
+        ctx: commands.Context, item_type: str, *arguments: str
+    ) -> None:
         """Add an item to a card."""
-        if item_type.lower() not in ["sleeve", "sleeves"]:
-            await ctx.send("Invalid item type. You can only add sleeves to cards.")
+        if item_type.lower() == "market":
+            if len(arguments) < 2:
+                await ctx.send(
+                    "Use `p!add market <cardcode> <price>`, for example "
+                    "`p!add market ABC123 500pd` or "
+                    "`p!add market ABC123 2gbc`."
+                )
+                return
+            try:
+                currency, price = parse_market_price(list(arguments[1:]))
+                listing = store.add_market_listing(
+                    ctx.author.id, arguments[0], currency, price
+                )
+            except (ValueError, MarketListingNotFoundError) as error:
+                await ctx.send(str(error))
+                return
+            await ctx.send(
+                f"Listed **{listing['name']}** (`{listing['card_code']}`) "
+                f"on the market for {market_price(listing)}."
+            )
             return
-        
+
+        if item_type.lower() not in ["sleeve", "sleeves"] or len(arguments) != 1:
+            await ctx.send(
+                "Use `p!add sleeve <cardcode>` or "
+                "`p!add market <cardcode> <price>`."
+            )
+            return
+        card_code = arguments[0]
         # Check if card exists and belongs to user
         detail = store.card_detail(card_code)
         if not detail:
@@ -1308,6 +1463,63 @@ def create_bot(
         embed.add_field(name="Freshness", value=f"{stars_filled}{stars_empty} (Frozen)", inline=False)
         embed.add_field(name="Sleeves Remaining", value=str(new_sleeves), inline=False)
         await ctx.send(embed=embed)
+
+    @bot.group(name="market", invoke_without_command=True)
+    async def market(ctx: commands.Context, page: int = 1) -> None:
+        try:
+            total, listings = store.market_page(page)
+        except ValueError as error:
+            await ctx.send(str(error))
+            return
+        total_pages = max(1, math.ceil(total / 20))
+        if page > total_pages:
+            await ctx.send(
+                f"That market page is empty. The market has {total_pages} page(s)."
+            )
+            return
+        description = "\n".join(
+            f"**{card['name']}** · {card['set_name']} · "
+            f"`{card['card_code']}` · {market_price(card)}"
+            for card in listings
+        ) or "The market is empty."
+        embed = discord.Embed(
+            title=f"Card Market · Page {page}/{total_pages}",
+            description=description,
+            color=discord.Color.gold(),
+        )
+        embed.set_footer(text=f"{total} listing(s) · 20 cards per page")
+        await ctx.send(embed=embed)
+
+    @market.command(name="buy")
+    async def market_buy(ctx: commands.Context, card_code: str) -> None:
+        listing = store.market_listing(card_code)
+        if listing is None:
+            await ctx.send("That card is not on the market.")
+            return
+        if listing["seller_id"] == ctx.author.id:
+            await ctx.send("You can't buy your own market listing.")
+            return
+        balance_key = (
+            "pokedollars" if listing["currency"] == "pd"
+            else "golden_bottle_caps"
+        )
+        balance = store.get_user_items(ctx.author.id)[balance_key]
+        if balance < listing["price"]:
+            label = "PD" if listing["currency"] == "pd" else "Golden Bottle Caps"
+            await ctx.send(
+                f"You need {listing['price']} {label}, but only have {balance}."
+            )
+            return
+        embed = market_listing_embed(listing)
+        embed.title = "Confirm Market Purchase"
+        embed.description = (
+            f"Buy this card for {market_price(listing)}?\n"
+            "The purchase cannot be undone."
+        )
+        await ctx.send(
+            embed=embed,
+            view=MarketBuyConfirmView(ctx.author.id, store, listing),
+        )
 
     async def build_trade_status_embed(trade: dict, bot: commands.Bot) -> discord.Embed:
         """Build a detailed trade status embed showing all items for both players."""

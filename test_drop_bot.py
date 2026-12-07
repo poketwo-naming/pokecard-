@@ -1,4 +1,5 @@
 import asyncio
+import json
 import math
 import tempfile
 import time
@@ -19,6 +20,8 @@ from drop_bot import (
     create_bot,
     create_inventory_embed,
     expire_drop_message,
+    load_drop_data,
+    parse_market_price,
     select_drop_set,
     search_wishlist_cards,
 )
@@ -26,6 +29,40 @@ from inventory_store import DropExpiredError, InventoryStore
 
 
 class DropCommandTests(unittest.TestCase):
+    def test_market_price_supports_pd_and_golden_bottle_caps(self):
+        self.assertEqual(parse_market_price(["500pd"]), ("pd", 500))
+        self.assertEqual(
+            parse_market_price(["2", "Golden", "Bottle", "Caps"]),
+            ("gbc", 2),
+        )
+
+    def test_load_drop_data_excludes_logo_entries(self):
+        data = {
+            "sets": [
+                {
+                    "name": "Test",
+                    "cards": [
+                        {
+                            "id": "1",
+                            "name": "Pikachu",
+                            "image_url": "https://cards/1.png",
+                        },
+                        {
+                            "id": "logo",
+                            "name": "Set Logo",
+                            "image_url": "https://cards/logo.png",
+                        },
+                    ],
+                }
+            ]
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as file:
+            json.dump(data, file)
+            file.flush()
+            sets = load_drop_data(Path(file.name))
+
+        self.assertEqual([card["name"] for card in sets[0]["cards"]], ["Pikachu"])
+
     def test_drop_alias_points_to_drop_command(self):
         cards = [
             {"id": str(index), "name": f"Card {index}", "image_url": "https://cards.example/card.png"}
@@ -113,6 +150,82 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_market_buy_requires_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            catalog = cards = [
+                {
+                    "id": "1",
+                    "name": "Pikachu",
+                    "set_name": "Test",
+                    "image_url": "https://cards/1.png",
+                    "rarity": "Rare",
+                }
+            ] * 3
+            drop_id = store.create_drop(
+                1, cards, expires_at=100, dropper_id=999
+            )
+            card = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            store.add_market_listing(42, card["card_code"], "pd", 100, now=20)
+            store.set_user_items(43, pokedollars=100)
+            bot = create_bot([{"name": "Test", "cards": catalog}], store)
+            ctx = Mock()
+            ctx.author.id = 43
+            ctx.send = AsyncMock()
+            try:
+                await bot.get_command("market buy").callback(
+                    ctx, card_code=card["card_code"]
+                )
+                view = ctx.send.await_args.kwargs["view"]
+                interaction = Mock()
+                interaction.user.id = 43
+                interaction.response.edit_message = AsyncMock()
+                await view.confirm.callback(interaction)
+                self.assertEqual(
+                    store.card_detail(card["card_code"])["owner_id"], 43
+                )
+            finally:
+                await bot.close()
+
+    async def test_add_market_lists_owned_card_for_pd(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            catalog = [
+                {
+                    "id": str(index),
+                    "name": "Pikachu",
+                    "set_name": "Test",
+                    "rarity": "Rare",
+                }
+                for index in range(3)
+            ]
+            drop_id = store.create_drop(
+                1, catalog, expires_at=100, dropper_id=999
+            )
+            card = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            bot = create_bot([{"name": "Test", "cards": catalog}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                await bot.get_command("add").callback(
+                    ctx, "market", card["card_code"], "250", "pd"
+                )
+                listing = store.market_listing(card["card_code"])
+                self.assertEqual(
+                    (listing["currency"], listing["price"], listing["seller_id"]),
+                    ("pd", 250, 42),
+                )
+                self.assertEqual(store.inventory_page(42, 1)[0], 0)
+            finally:
+                await bot.close()
+
     async def test_release_alias_supports_one_card_and_all(self):
         with tempfile.TemporaryDirectory() as directory:
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
