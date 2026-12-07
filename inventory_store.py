@@ -403,6 +403,17 @@ class InventoryStore:
     ) -> tuple[float, bool]:
         if slot not in range(3):
             raise ValueError("Invalid drop card slot")
+        # Check if user has no cooldown
+        if owner_id not in NO_COOLDOWN_USERS:
+            with self._connection() as connection:
+                current_time = time.time() if now is None else now
+                cooldown = connection.execute(
+                    "SELECT available_at FROM user_cooldowns WHERE owner_id = ? AND action = 'claim'",
+                    (owner_id,),
+                ).fetchone()
+                if cooldown and cooldown["available_at"] > current_time:
+                    raise CardClaimCooldownError(math.ceil(cooldown["available_at"] - current_time))
+        
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current_time = time.time() if now is None else now
@@ -416,12 +427,6 @@ class InventoryStore:
                 (drop_id, slot),
             ).fetchone():
                 raise CardAlreadyClaimedError("That card has already been claimed.")
-            cooldown = connection.execute(
-                "SELECT available_at FROM user_cooldowns WHERE owner_id = ? AND action = 'claim'",
-                (owner_id,),
-            ).fetchone()
-            if cooldown and cooldown["available_at"] > current_time:
-                raise CardClaimCooldownError(math.ceil(cooldown["available_at"] - current_time))
             contest = connection.execute(
                 "SELECT ends_at FROM claim_contests WHERE drop_id = ? AND slot = ?",
                 (drop_id, slot),
@@ -512,17 +517,19 @@ class InventoryStore:
                 if already_claimed:
                     raise CardAlreadyClaimedError("That card has already been claimed.")
 
-                cooldown = connection.execute(
-                    """
-                    SELECT available_at FROM user_cooldowns
-                    WHERE owner_id = ? AND action = 'claim'
-                    """,
-                    (owner_id,),
-                ).fetchone()
-                if cooldown and cooldown["available_at"] > current_time:
-                    raise CardClaimCooldownError(
-                        cooldown["available_at"] - current_time
-                    )
+                # Check cooldown only if user is not exempt
+                if owner_id not in NO_COOLDOWN_USERS:
+                    cooldown = connection.execute(
+                        """
+                        SELECT available_at FROM user_cooldowns
+                        WHERE owner_id = ? AND action = 'claim'
+                        """,
+                        (owner_id,),
+                    ).fetchone()
+                    if cooldown and cooldown["available_at"] > current_time:
+                        raise CardClaimCooldownError(
+                            cooldown["available_at"] - current_time
+                        )
 
                 card = json.loads(drop["cards_json"])[slot]
                 card_code = uuid.uuid4().hex[:12].upper()
