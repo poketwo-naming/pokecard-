@@ -1,0 +1,10 @@
+{
+  "source": {
+    "pull_rates": "https://barnocollects.com/pull-rate-calculator",
+    "card_data": "https://pokemontcg.io/",
+    "retrieved_at": "2026-12-07T12:58:10.795890+00:00",
+    "card_count": 0,
+    "sets_with_card_rates": 0
+  },
+  "sets": []
+}
