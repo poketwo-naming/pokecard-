@@ -147,6 +147,85 @@ class WishlistView(discord.ui.View):
         return True
 
 
+def release_result_embed(result: dict[str, Any]) -> discord.Embed:
+    count = len(result["cards"])
+    label = (
+        f"**{count} cards**"
+        if count != 1
+        else f"**{result['cards'][0]['name']}**"
+    )
+    removed = result.get("removed_from_trades", 0)
+    trade_text = (
+        f"\nRemoved {removed} offer(s) from pending trades."
+        if removed else ""
+    )
+    return discord.Embed(
+        title="Cards Released",
+        description=(
+            f"Released {label} for 💰 **{result['pokedollars']} PD**."
+            f"{trade_text}"
+        ),
+        color=discord.Color.green(),
+    )
+
+
+class ReleaseConfirmView(discord.ui.View):
+    def __init__(
+        self, owner_id: int, store: InventoryStore, card_code: str | None
+    ):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.store = store
+        self.card_code = card_code
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who ran this command can confirm this release.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Yes", style=discord.ButtonStyle.danger)
+    async def confirm(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        result = self.store.release_cards(self.owner_id, self.card_code)
+        if result.get("not_owned"):
+            await interaction.response.edit_message(
+                content="That card is no longer in your Pokédex.",
+                embed=None,
+                view=None,
+            )
+            self.stop()
+            return
+        if not result["cards"]:
+            await interaction.response.edit_message(
+                content="You no longer have cards available to release.",
+                embed=None,
+                view=None,
+            )
+            self.stop()
+            return
+        embed = release_result_embed(result)
+        balance = self.store.get_user_items(self.owner_id)["pokedollars"]
+        embed.add_field(name="Total PD", value=f"💰 {balance} PD", inline=False)
+        await interaction.response.edit_message(embed=embed, view=None)
+        self.stop()
+
+    @discord.ui.button(label="No", style=discord.ButtonStyle.secondary)
+    async def cancel(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await interaction.response.edit_message(
+            content="Release cancelled. Your cards were not changed.",
+            embed=None,
+            view=None,
+        )
+        self.stop()
+
+
 class WishlistConfirmView(WishlistView):
     def __init__(self, search_view: "WishlistSearchView", card: dict[str, Any]):
         super().__init__(search_view.owner_id, search_view.store)
@@ -847,8 +926,9 @@ def create_bot(
     async def release_card(ctx: commands.Context, card_code: str) -> None:
         """Release one card, or all cards, in exchange for Pokédollars."""
         release_all = card_code.casefold() == "all"
+        selected_card_code = None if release_all else card_code
         result = store.release_cards(
-            ctx.author.id, None if release_all else card_code
+            ctx.author.id, selected_card_code, preview=True
         )
         if result.get("not_owned"):
             await ctx.send("Card not found in your Pokédex.")
@@ -858,20 +938,25 @@ def create_bot(
             return
 
         count = len(result["cards"])
-        label = f"**{count} cards**" if count != 1 else f"**{result['cards'][0]['name']}**"
-        removed = result.get("removed_from_trades", 0)
-        trade_text = (
-            f"\nRemoved {removed} offer(s) from pending trades."
-            if removed else ""
+        label = (
+            f"**all {count} cards**"
+            if release_all
+            else f"**{result['cards'][0]['name']}** (`{result['cards'][0]['card_code']}`)"
         )
-        balance = store.get_user_items(ctx.author.id)["pokedollars"]
         embed = discord.Embed(
-            title="Cards Released",
-            description=f"Released {label} for 💰 **{result['pokedollars']} PD**.{trade_text}",
-            color=discord.Color.green(),
+            title="Confirm Release",
+            description=(
+                f"Release {label} for 💰 **{result['pokedollars']} PD**?\n"
+                "This cannot be undone."
+            ),
+            color=discord.Color.orange(),
         )
-        embed.add_field(name="Total PD", value=f"💰 {balance} PD", inline=False)
-        await ctx.send(embed=embed)
+        await ctx.send(
+            embed=embed,
+            view=ReleaseConfirmView(
+                ctx.author.id, store, selected_card_code
+            ),
+        )
 
     @bot.command(name="daily")
     async def daily(ctx: commands.Context) -> None:

@@ -640,7 +640,8 @@ class InventoryStore:
         return [dict(row) for row in rows]
 
     def release_cards(
-        self, owner_id: int, card_code: str | None = None, now: int | None = None
+        self, owner_id: int, card_code: str | None = None,
+        now: int | None = None, preview: bool = False,
     ) -> dict[str, Any]:
         current_time = int(time.time()) if now is None else now
         with self._connection() as connection:
@@ -715,7 +716,7 @@ class InventoryStore:
                 )
                 total_pd += payout
 
-            if released:
+            if released and not preview:
                 released_codes = [card["card_code"] for card in released]
                 placeholders = ",".join("?" for _ in released_codes)
                 connection.execute(
@@ -770,7 +771,9 @@ class InventoryStore:
             return {
                 "cards": released,
                 "pokedollars": total_pd,
-                "removed_from_trades": removed_from_trades if released else 0,
+                "removed_from_trades": (
+                    removed_from_trades if released and not preview else 0
+                ),
             }
 
     def card_freshness(self, card_code: str, now: int | None = None) -> int:

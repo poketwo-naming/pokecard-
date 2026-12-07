@@ -126,11 +126,71 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     await bot.get_command("release").callback(
                         ctx, owned[0]["card_code"]
                     )
-                    self.assertIn("10 PD", ctx.send.await_args.kwargs["embed"].description)
+                    prompt = ctx.send.await_args.kwargs
+                    self.assertIn("Confirm Release", prompt["embed"].title)
+                    self.assertEqual(store.inventory_page(42, 1)[0], 3)
+                    interaction = Mock()
+                    interaction.user.id = 42
+                    interaction.response.edit_message = AsyncMock()
+                    await prompt["view"].confirm.callback(interaction)
+                    self.assertIn(
+                        "10 PD",
+                        interaction.response.edit_message.await_args.kwargs["embed"].description,
+                    )
                     await bot.get_command("r").callback(ctx, "all")
-                    self.assertIn("2 cards", ctx.send.await_args.kwargs["embed"].description)
+                    all_prompt = ctx.send.await_args.kwargs
+                    self.assertIn("all 2 cards", all_prompt["embed"].description)
+                    self.assertEqual(store.inventory_page(42, 1)[0], 2)
+                    interaction.response.edit_message.reset_mock()
+                    await all_prompt["view"].confirm.callback(interaction)
+                    self.assertIn(
+                        "2 cards",
+                        interaction.response.edit_message.await_args.kwargs["embed"].description,
+                    )
                 self.assertEqual(store.inventory_page(42, 1)[0], 0)
                 self.assertEqual(store.get_user_items(42)["pokedollars"], 30)
+            finally:
+                await bot.close()
+
+    async def test_release_requires_owner_confirmation_and_cancel_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            cards = [
+                {
+                    "id": str(index),
+                    "name": f"Card {index}",
+                    "set_name": "Test",
+                    "rarity": "Common",
+                }
+                for index in range(3)
+            ]
+            drop_id = store.create_drop(1, cards, expires_at=100, dropper_id=1)
+            claimed = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                with patch("drop_bot.time.time", return_value=10):
+                    await bot.get_command("r").callback(ctx, claimed["card_code"])
+                view = ctx.send.await_args.kwargs["view"]
+                other = Mock()
+                other.user.id = 43
+                other.response.send_message = AsyncMock()
+                self.assertFalse(await view.interaction_check(other))
+                owner = Mock()
+                owner.user.id = 42
+                owner.response.edit_message = AsyncMock()
+                await view.cancel.callback(owner)
+                self.assertEqual(store.inventory_page(42, 1)[0], 1)
+                self.assertEqual(store.get_user_items(42)["pokedollars"], 0)
+                self.assertIn(
+                    "cancelled",
+                    owner.response.edit_message.await_args.kwargs["content"],
+                )
             finally:
                 await bot.close()
 

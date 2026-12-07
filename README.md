@@ -98,6 +98,8 @@ both rarity and freshness: a five-star common card earns 10 PD, while a
 five-star shiny earns the 150 PD maximum. Every missing star reduces the
 payout proportionally. Released copies are automatically removed from any
 pending trade offers.
+The bot asks for confirmation before either a single-card or `all` release;
+choosing No leaves every card and trade offer unchanged.
 
 Wishlists are saved in the same SQLite database as inventories:
 
