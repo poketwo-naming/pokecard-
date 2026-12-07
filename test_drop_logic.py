@@ -157,6 +157,24 @@ class DropLogicTests(unittest.TestCase):
             ({"rarity": "Rare Rainbow"}, "rainbow"),
             ({"rarity": "Special Illustration Rare"}, "full_art_rare"),
             ({"rarity": "Full Art Rare"}, "full_art_rare"),
+            (
+                {
+                    "id": "swsh10tg-TG16",
+                    "number": "TG16",
+                    "name": "Galarian Articuno V",
+                    "rarity": "Rare Holo V",
+                    "set_name": "Astral Radiance Trainer Gallery",
+                },
+                "full_art_special",
+            ),
+            (
+                {
+                    "number": "TG01",
+                    "name": "Abomasnow",
+                    "rarity": "Trainer Gallery Rare Holo",
+                },
+                "full_art_rare",
+            ),
             ({"rarity": "Mega Hyper Rare"}, "gold"),
             ({"rarity": None}, "rare"),
         ]
