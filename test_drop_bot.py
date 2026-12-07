@@ -95,6 +95,45 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_release_alias_supports_one_card_and_all(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            cards = [
+                {
+                    "id": str(index),
+                    "name": f"Card {index}",
+                    "set_name": "Test",
+                    "rarity": "Common",
+                }
+                for index in range(3)
+            ]
+            drop_id = store.create_drop(1, cards, expires_at=100, dropper_id=1)
+            for slot in range(3):
+                store.claim_card(
+                    drop_id, slot, owner_id=42, now=10, cooldown_seconds=0
+                )
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                with patch("drop_bot.time.time", return_value=10):
+                    await bot.get_command("r").callback(ctx, "ABCDEF")
+                    self.assertIn("not found", ctx.send.await_args.args[0].lower())
+
+                    owned = store.get_all_user_cards(42)
+                    await bot.get_command("release").callback(
+                        ctx, owned[0]["card_code"]
+                    )
+                    self.assertIn("10 PD", ctx.send.await_args.kwargs["embed"].description)
+                    await bot.get_command("r").callback(ctx, "all")
+                    self.assertIn("2 cards", ctx.send.await_args.kwargs["embed"].description)
+                self.assertEqual(store.inventory_page(42, 1)[0], 0)
+                self.assertEqual(store.get_user_items(42)["pokedollars"], 30)
+            finally:
+                await bot.close()
+
     async def test_activity_drop_counts_human_messages_and_reuses_claim_flow(self):
         cards = [
             {"id": str(i), "name": "Card", "set_name": "Test"}

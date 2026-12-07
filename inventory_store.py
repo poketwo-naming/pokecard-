@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from drop_logic import release_pokedollars
+
 
 PAGE_SIZE = 20
 WISHLIST_LIMIT = 15
@@ -636,6 +638,140 @@ class InventoryStore:
                 (owner_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def release_cards(
+        self, owner_id: int, card_code: str | None = None, now: int | None = None
+    ) -> dict[str, Any]:
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if card_code is None:
+                cards = connection.execute(
+                    """
+                    SELECT card_code, name, set_name, rarity, claimed_at
+                    FROM inventory WHERE owner_id = ?
+                    """,
+                    (owner_id,),
+                ).fetchall()
+            else:
+                cards = connection.execute(
+                    """
+                    SELECT card_code, name, set_name, rarity, claimed_at, owner_id
+                    FROM inventory WHERE LOWER(card_code) = LOWER(?)
+                    """,
+                    (card_code,),
+                ).fetchall()
+
+            if card_code is not None and cards and cards[0]["owner_id"] != owner_id:
+                return {"cards": [], "pokedollars": 0, "not_owned": True}
+            if not cards:
+                return {
+                    "cards": [],
+                    "pokedollars": 0,
+                    "not_owned": card_code is not None,
+                }
+
+            card_codes = {row["card_code"].casefold() for row in cards}
+            pending_trades = connection.execute(
+                """
+                SELECT trade_id, initiator_cards_json, responder_cards_json
+                FROM trades
+                WHERE status = 'pending'
+                  AND expires_at > ?
+                  AND (initiator_id = ? OR responder_id = ?)
+                """,
+                (current_time, owner_id, owner_id),
+            ).fetchall()
+
+            released: list[dict[str, Any]] = []
+            total_pd = 0
+            for row in cards:
+                sleeve = connection.execute(
+                    """
+                    SELECT has_sleeve, preserved_freshness
+                    FROM card_sleeves WHERE card_code = ?
+                    """,
+                    (row["card_code"],),
+                ).fetchone()
+                if sleeve and sleeve["has_sleeve"]:
+                    freshness = sleeve["preserved_freshness"]
+                else:
+                    age_seconds = max(0, current_time - row["claimed_at"])
+                    freshness = (
+                        0
+                        if age_seconds >= FRESHNESS_SECONDS
+                        else int(round(FRESHNESS_STARS * (
+                            1 - age_seconds / FRESHNESS_SECONDS
+                        )))
+                    )
+                payout = release_pokedollars(dict(row), freshness)
+                released.append(
+                    {
+                        "card_code": row["card_code"],
+                        "name": row["name"],
+                        "freshness_stars": freshness,
+                        "pokedollars": payout,
+                    }
+                )
+                total_pd += payout
+
+            if released:
+                released_codes = [card["card_code"] for card in released]
+                placeholders = ",".join("?" for _ in released_codes)
+                connection.execute(
+                    f"DELETE FROM drop_claims WHERE card_code IN ({placeholders})",
+                    released_codes,
+                )
+                connection.execute(
+                    f"DELETE FROM inventory WHERE card_code IN ({placeholders})",
+                    released_codes,
+                )
+                removed_from_trades = 0
+                for trade in pending_trades:
+                    updated_lists: list[list[str]] = []
+                    changed = False
+                    for field in ("initiator_cards_json", "responder_cards_json"):
+                        try:
+                            offered = json.loads(trade[field])
+                            if not isinstance(offered, list):
+                                offered = []
+                        except (json.JSONDecodeError, TypeError):
+                            offered = []
+                        remaining = [
+                            code for code in offered
+                            if str(code).casefold() not in card_codes
+                        ]
+                        removed_from_trades += len(offered) - len(remaining)
+                        changed = changed or len(remaining) != len(offered)
+                        updated_lists.append(remaining)
+                    if changed:
+                        connection.execute(
+                            """
+                            UPDATE trades
+                            SET initiator_cards_json = ?, responder_cards_json = ?
+                            WHERE trade_id = ? AND status = 'pending'
+                            """,
+                            (
+                                json.dumps(updated_lists[0]),
+                                json.dumps(updated_lists[1]),
+                                trade["trade_id"],
+                            ),
+                        )
+                connection.execute(
+                    """
+                    INSERT INTO user_items(owner_id, pokedollars, sleeves, last_daily, daily_streak)
+                    VALUES (?, ?, 0, 0, 0)
+                    ON CONFLICT(owner_id) DO UPDATE SET
+                        pokedollars = user_items.pokedollars + excluded.pokedollars
+                    """,
+                    (owner_id, total_pd),
+                )
+
+            return {
+                "cards": released,
+                "pokedollars": total_pd,
+                "removed_from_trades": removed_from_trades if released else 0,
+            }
 
     def card_freshness(self, card_code: str, now: int | None = None) -> int:
         current_time = int(time.time()) if now is None else now

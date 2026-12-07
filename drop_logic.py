@@ -16,6 +16,19 @@ RARITY_WEIGHTS = {
     "shiny": 0.02,
 }
 
+RELEASE_PD_AT_FIVE_STARS = {
+    "common": 10,
+    "uncommon": 20,
+    "rare": 35,
+    "special": 50,
+    "full_art_special": 75,
+    "rainbow": 100,
+    "full_art_rare": 115,
+    "gold": 135,
+    "shiny": 150,
+}
+MAX_RELEASE_PD = 150
+
 # Approximate release year per set-ID era, used when a set has no release_date.
 ERA_YEARS = (
     ("base", 1999), ("gym", 2000), ("neo", 2000), ("ecard", 2002), ("ex", 2004),
@@ -83,6 +96,13 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
     if rarity == "uncommon":
         return "uncommon"
     return "rare"
+
+
+def release_pokedollars(card: Mapping[str, Any], freshness_stars: int) -> int:
+    if not 0 <= freshness_stars <= 5:
+        raise ValueError("Freshness stars must be between 0 and 5")
+    base_reward = RELEASE_PD_AT_FIVE_STARS[drop_rarity(card)]
+    return min(MAX_RELEASE_PD, round(base_reward * freshness_stars / 5))
 
 
 def choose_rated_card(

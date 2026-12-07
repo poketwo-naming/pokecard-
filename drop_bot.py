@@ -843,6 +843,36 @@ def create_bot(
         embed.add_field(name="Sleeves", value=f"🛡️ {items['sleeves']}", inline=False)
         await ctx.send(embed=embed)
 
+    @bot.command(name="release", aliases=["r"])
+    async def release_card(ctx: commands.Context, card_code: str) -> None:
+        """Release one card, or all cards, in exchange for Pokédollars."""
+        release_all = card_code.casefold() == "all"
+        result = store.release_cards(
+            ctx.author.id, None if release_all else card_code
+        )
+        if result.get("not_owned"):
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        if not result["cards"]:
+            await ctx.send("You don't have any cards to release.")
+            return
+
+        count = len(result["cards"])
+        label = f"**{count} cards**" if count != 1 else f"**{result['cards'][0]['name']}**"
+        removed = result.get("removed_from_trades", 0)
+        trade_text = (
+            f"\nRemoved {removed} offer(s) from pending trades."
+            if removed else ""
+        )
+        balance = store.get_user_items(ctx.author.id)["pokedollars"]
+        embed = discord.Embed(
+            title="Cards Released",
+            description=f"Released {label} for 💰 **{result['pokedollars']} PD**.{trade_text}",
+            color=discord.Color.green(),
+        )
+        embed.add_field(name="Total PD", value=f"💰 {balance} PD", inline=False)
+        await ctx.send(embed=embed)
+
     @bot.command(name="daily")
     async def daily(ctx: commands.Context) -> None:
         """Claim your daily Pokédollars based on your streak."""

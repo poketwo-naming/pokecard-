@@ -13,6 +13,7 @@ from inventory_store import (
     WishlistDuplicateError,
     WishlistFullError,
 )
+from drop_logic import release_pokedollars
 
 
 def cards() -> list[dict[str, str]]:
@@ -325,6 +326,67 @@ class InventoryStoreTests(unittest.TestCase):
         self.store.add_sleeve(card_code)
         detail = self.store.card_detail(card_code, now=10)
         self.assertEqual(detail["has_sleeve"], 1)
+
+    def test_release_payout_uses_rarity_and_freshness_with_a_150_pd_cap(self):
+        self.assertEqual(
+            release_pokedollars({"rarity": "Common"}, freshness_stars=5), 10
+        )
+        self.assertEqual(
+            release_pokedollars({"rarity": "Hyper Rare"}, freshness_stars=5), 135
+        )
+        self.assertEqual(
+            release_pokedollars({"rarity": "Amazing Rare"}, freshness_stars=5), 150
+        )
+        self.assertEqual(
+            release_pokedollars({"rarity": "Amazing Rare"}, freshness_stars=2), 60
+        )
+        self.assertEqual(
+            release_pokedollars({"rarity": "Common"}, freshness_stars=0), 0
+        )
+
+    def test_release_one_card_awards_pd_and_removes_it(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+
+        result = self.store.release_cards(42, claimed["card_code"], now=10)
+
+        self.assertEqual(result["pokedollars"], 10)
+        self.assertEqual(len(result["cards"]), 1)
+        self.assertEqual(self.store.inventory_page(42, 1)[0], 0)
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 10)
+
+    def test_release_all_releases_every_card_and_updates_active_trades(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = [
+            self.store.claim_card(
+                drop_id, slot, owner_id=42, now=10, cooldown_seconds=0
+            )
+            for slot in range(3)
+        ]
+        trade_id = self.store.create_trade(42, 43, now=10)
+        self.store.add_to_trade(trade_id, 42, [claimed[0]["card_code"]], now=10)
+
+        result = self.store.release_cards(42, now=10)
+
+        self.assertEqual(result["pokedollars"], 30)
+        self.assertEqual(result["removed_from_trades"], 1)
+        self.assertEqual(self.store.get_all_user_cards(42), [])
+        self.assertEqual(self.store.get_trade(trade_id)["initiator_cards_json"], "[]")
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 30)
+
+    def test_release_rejects_other_users_card_and_active_trade_card(self):
+        drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        claimed = self.store.claim_card(drop_id, 0, owner_id=42, now=10)
+
+        wrong_owner = self.store.release_cards(43, claimed["card_code"], now=10)
+        self.assertTrue(wrong_owner["not_owned"])
+
+        trade_id = self.store.create_trade(42, 43, now=10)
+        self.store.add_to_trade(trade_id, 42, [claimed["card_code"]], now=10)
+        released = self.store.release_cards(42, claimed["card_code"], now=10)
+        self.assertEqual(released["removed_from_trades"], 1)
+        self.assertEqual(self.store.inventory_page(42, 1)[0], 0)
+        self.assertEqual(self.store.get_trade(trade_id)["initiator_cards_json"], "[]")
 
 
 if __name__ == "__main__":

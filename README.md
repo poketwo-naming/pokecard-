@@ -92,6 +92,13 @@ at expiry, it removes the buttons when it reconnects. Each user can run
 and collect `p!daily` once every 24 hours. These cooldowns survive bot
 restarts when the same SQLite database is retained.
 
+Release cards with `p!release <cardcode>` or the shorter `p!r <cardcode>`.
+Use `p!release all` / `p!r all` to release every available card. Payouts use
+both rarity and freshness: a five-star common card earns 10 PD, while a
+five-star shiny earns the 150 PD maximum. Every missing star reduces the
+payout proportionally. Released copies are automatically removed from any
+pending trade offers.
+
 Wishlists are saved in the same SQLite database as inventories:
 
 - `p!wishlist add pikachu` searches card names, with the most-wishlisted
