@@ -43,6 +43,7 @@ TRADE_TIMEOUT_SECONDS = 3600
 ACTIVITY_MESSAGE_THRESHOLD = 30
 ACTIVITY_USER_INTERVAL = 10
 ACTIVITY_DROP_INTERVAL = 3 * 60
+COMMANDS_PAGE_SIZE = 15
 logger = logging.getLogger(__name__)
 
 
@@ -208,6 +209,75 @@ class InventoryPaginationView(discord.ui.View):
             ),
             view=self
         )
+
+
+def create_commands_embed(
+    entries: list[tuple[str, str]], page: int, total_pages: int
+) -> discord.Embed:
+    start = (page - 1) * COMMANDS_PAGE_SIZE
+    lines = [
+        f"`p!{usage}` — {description}"
+        for usage, description in entries[start:start + COMMANDS_PAGE_SIZE]
+    ]
+    return discord.Embed(
+        title=f"Commands · Page {page}/{total_pages}",
+        description="\n".join(lines),
+        color=discord.Color.blurple(),
+    ).set_footer(text=f"{len(entries)} commands · {COMMANDS_PAGE_SIZE} per page")
+
+
+class CommandsPaginationView(discord.ui.View):
+    def __init__(
+        self, owner_id: int, entries: list[tuple[str, str]],
+        page: int, total_pages: int,
+    ):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.entries = entries
+        self.page = page
+        self.total_pages = total_pages
+        self.previous = discord.ui.Button(
+            label="← Previous",
+            style=discord.ButtonStyle.secondary,
+            disabled=page <= 1,
+        )
+        self.next = discord.ui.Button(
+            label="Next →",
+            style=discord.ButtonStyle.secondary,
+            disabled=page >= total_pages,
+        )
+        self.previous.callback = self.previous_page
+        self.next.callback = self.next_page
+        self.add_item(self.previous)
+        self.add_item(self.next)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who ran this command can use these controls.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def change_page(
+        self, interaction: discord.Interaction, change: int
+    ) -> None:
+        self.page += change
+        self.previous.disabled = self.page <= 1
+        self.next.disabled = self.page >= self.total_pages
+        await interaction.response.edit_message(
+            embed=create_commands_embed(
+                self.entries, self.page, self.total_pages
+            ),
+            view=self,
+        )
+
+    async def previous_page(self, interaction: discord.Interaction) -> None:
+        await self.change_page(interaction, -1)
+
+    async def next_page(self, interaction: discord.Interaction) -> None:
+        await self.change_page(interaction, 1)
 
 
 class WishlistView(discord.ui.View):
@@ -900,6 +970,34 @@ def create_bot(
             message += addition
         if message != "Available sets: ":
             await ctx.send(message.rstrip(", "))
+
+    @bot.command(name="commands")
+    async def list_commands(ctx: commands.Context, page: int = 1) -> None:
+        entries: list[tuple[str, str]] = []
+        for command in sorted(
+            bot.walk_commands(), key=lambda item: item.qualified_name.casefold()
+        ):
+            if command.hidden:
+                continue
+            usage = command.qualified_name
+            if command.signature:
+                usage += f" {command.signature}"
+            help_text = (command.help or command.brief or "No description.").split("\n")[0]
+            entries.append((usage, help_text))
+
+        total_pages = max(1, math.ceil(len(entries) / COMMANDS_PAGE_SIZE))
+        if page < 1 or page > total_pages:
+            await ctx.send(
+                f"Command pages run from 1 to {total_pages}. "
+                "Use `p!commands <page>`."
+            )
+            return
+        await ctx.send(
+            embed=create_commands_embed(entries, page, total_pages),
+            view=CommandsPaginationView(
+                ctx.author.id, entries, page, total_pages
+            ),
+        )
 
     @bot.command(name="v", aliases=["view"])
     async def view_card(ctx: commands.Context, *arguments: str) -> None:

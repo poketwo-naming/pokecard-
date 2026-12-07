@@ -13,11 +13,13 @@ import discord
 from unittest.mock import AsyncMock, Mock, patch
 
 from drop_bot import (
+    CommandsPaginationView,
     DROP_CLAIM_TIMEOUT_SECONDS,
     DropClaimView,
     WishlistConfirmView,
     WishlistSearchView,
     create_bot,
+    create_commands_embed,
     create_inventory_embed,
     expire_drop_message,
     load_drop_data,
@@ -29,6 +31,19 @@ from inventory_store import DropExpiredError, InventoryStore
 
 
 class DropCommandTests(unittest.TestCase):
+    def test_commands_embed_has_fifteen_commands_per_page(self):
+        entries = [
+            (f"command {index}", f"Description {index}")
+            for index in range(16)
+        ]
+
+        first = create_commands_embed(entries, 1, 2)
+        second = create_commands_embed(entries, 2, 2)
+
+        self.assertEqual(first.description.count("\n") + 1, 15)
+        self.assertIn("command 15", second.description)
+        self.assertIn("15 per page", first.footer.text)
+
     def test_market_price_supports_pd_and_golden_bottle_caps(self):
         self.assertEqual(parse_market_price(["500pd"]), ("pd", 500))
         self.assertEqual(
@@ -150,6 +165,23 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_commands_lists_visible_subcommands_with_pagination(self):
+        bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], Mock())
+        ctx = Mock()
+        ctx.author.id = 42
+        ctx.send = AsyncMock()
+        try:
+            await bot.get_command("commands").callback(ctx)
+            embed = ctx.send.await_args.kwargs["embed"]
+            view = ctx.send.await_args.kwargs["view"]
+            usages = {usage for usage, _ in view.entries}
+
+            self.assertIn("wishlist add <card_name>", usages)
+            self.assertIsInstance(view, CommandsPaginationView)
+            self.assertLessEqual(len(embed.description.splitlines()), 15)
+        finally:
+            await bot.close()
+
     async def test_market_buy_requires_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
