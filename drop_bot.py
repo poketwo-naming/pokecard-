@@ -1761,6 +1761,47 @@ def create_bot(
         except Exception as e:
             await ctx.send(f"Error: {str(e)}")
 
+    @bot.command(name="servers")
+    async def servers(ctx: commands.Context) -> None:
+        """View all servers the bot is in. Owner only."""
+        OWNER_ID = 729509574486523907
+        if ctx.author.id != OWNER_ID:
+            await ctx.send("❌ You don't have permission to use this command.")
+            return
+        
+        guilds = bot.guilds
+        if not guilds:
+            await ctx.send("The bot is not in any servers.")
+            return
+        
+        embed = discord.Embed(
+            title=f"Bot Servers ({len(guilds)})",
+            description="All servers the bot is currently in",
+            color=discord.Color.blurple(),
+        )
+        
+        # Sort by server name
+        sorted_guilds = sorted(guilds, key=lambda g: g.name)
+        
+        server_list = []
+        for guild in sorted_guilds:
+            member_count = guild.member_count or 0
+            server_list.append(f"**{guild.name}** ({member_count} members)")
+        
+        # Split into chunks to avoid field limit
+        chunk_size = 25
+        for i in range(0, len(server_list), chunk_size):
+            chunk = server_list[i:i + chunk_size]
+            field_name = "Servers" if i == 0 else f"Servers (cont.)"
+            embed.add_field(
+                name=field_name,
+                value="\n".join(chunk),
+                inline=False
+            )
+        
+        embed.set_footer(text=f"Total: {len(guilds)} servers")
+        await ctx.send(embed=embed)
+
     return bot
 
 
