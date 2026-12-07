@@ -23,6 +23,7 @@ from inventory_store import (
     DropExpiredError,
     InsufficientItemsError,
     InventoryStore,
+    MARKET_PAGE_SIZE,
     MarketListingNotFoundError,
     TradeExpiredError,
     TradeNotFoundError,
@@ -988,7 +989,7 @@ def create_bot(
         total, cards = store.inventory_page(
             ctx.author.id, page, category, query, order
         )
-        total_pages = max(1, math.ceil(total / 20))
+        total_pages = max(1, math.ceil(total / MARKET_PAGE_SIZE))
         if category and total == 0:
             await ctx.send("No cards in your Pokédex match that filter.")
             return
@@ -1487,7 +1488,7 @@ def create_bot(
             description=description,
             color=discord.Color.gold(),
         )
-        embed.set_footer(text=f"{total} listing(s) · 20 cards per page")
+        embed.set_footer(text=f"{total} listing(s) · 10 cards per page")
         await ctx.send(embed=embed)
 
     @market.command(name="buy")

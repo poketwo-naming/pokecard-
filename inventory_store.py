@@ -11,6 +11,7 @@ from drop_logic import RARITY_WEIGHTS, drop_rarity, release_pokedollars
 
 
 PAGE_SIZE = 20
+MARKET_PAGE_SIZE = 10
 WISHLIST_LIMIT = 15
 FRESHNESS_STARS = 5
 FRESHNESS_DAYS = 7
@@ -1153,7 +1154,7 @@ class InventoryStore:
     def market_page(self, page: int) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
-        offset = (page - 1) * PAGE_SIZE
+        offset = (page - 1) * MARKET_PAGE_SIZE
         with self._connection() as connection:
             total = connection.execute(
                 "SELECT COUNT(*) FROM market_listings"
@@ -1167,7 +1168,7 @@ class InventoryStore:
                 ORDER BY m.listed_at DESC, m.card_code
                 LIMIT ? OFFSET ?
                 """,
-                (PAGE_SIZE, offset),
+                (MARKET_PAGE_SIZE, offset),
             ).fetchall()
         return total, [dict(row) for row in rows]
 

@@ -104,6 +104,25 @@ class InventoryStoreTests(unittest.TestCase):
             self.store.get_user_items(43)["golden_bottle_caps"], 1
         )
 
+    def test_market_pages_are_capped_at_ten_cards(self):
+        for index in range(11):
+            drop_id = self.store.create_drop(
+                1, cards(), expires_at=100, dropper_id=999
+            )
+            card = self.store.claim_card(
+                drop_id, index % 3, owner_id=42, now=10, cooldown_seconds=0
+            )
+            self.store.add_market_listing(
+                42, card["card_code"], "pd", index + 1, now=index
+            )
+
+        total, first_page = self.store.market_page(1)
+        _, second_page = self.store.market_page(2)
+
+        self.assertEqual(total, 11)
+        self.assertEqual(len(first_page), 10)
+        self.assertEqual(len(second_page), 1)
+
     def test_activity_drop_role_persists_with_settings(self):
         self.assertFalse(self.store.set_activity_drop_role(1, 42))
         self.store.set_activity_drop_channel(1, 123)
