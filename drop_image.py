@@ -41,6 +41,10 @@ def _fetch_card_image(image_url: str) -> Image.Image:
         with Image.open(BytesIO(response.content)) as source:
             if source.width * source.height > MAX_IMAGE_PIXELS:
                 raise ValueError(f"Card image has too many pixels ({source.width}x{source.height})")
+            if source.height / source.width < 1.2:
+                raise ValueError(
+                    f"Card image is not portrait-oriented: {image_url}"
+                )
             image = source.convert("RGB")
             image.thumbnail(CARD_SIZE, Image.Resampling.LANCZOS)
             return image

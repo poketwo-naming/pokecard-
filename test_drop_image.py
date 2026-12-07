@@ -81,6 +81,27 @@ class DropImageTests(unittest.TestCase):
             )
 
     @patch("drop_image.requests.get")
+    def test_rejects_logo_images_even_when_the_server_returns_success(self, get):
+        response = Mock()
+        response.status_code = 200
+        response.content = image_bytes((20, 200, 20))
+        get.return_value = response
+
+        landscape = Image.new("RGB", (400, 100), (20, 200, 20))
+        output = BytesIO()
+        landscape.save(output, format="PNG")
+        response.content = output.getvalue()
+
+        with self.assertRaisesRegex(ValueError, "not portrait-oriented"):
+            create_drop_image(
+                [
+                    {"name": "card1", "image_url": "https://cards/1.png"},
+                    {"name": "card2", "image_url": "https://cards/2.png"},
+                    {"name": "logo", "image_url": "https://cards/logo.png"},
+                ]
+            )
+
+    @patch("drop_image.requests.get")
     def test_replaces_broken_pokemon_go_cardcodex_urls(self, get):
         response = Mock()
         response.status_code = 200

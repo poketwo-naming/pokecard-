@@ -778,11 +778,12 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
     if not isinstance(sets, list) or not sets:
         raise ValueError(f"{path} must contain a non-empty 'sets' list")
 
+    filtered_sets = []
     for card_set in sets:
         cards = card_set.get("cards")
         if not isinstance(cards, list) or not cards:
             raise ValueError(f"Set {card_set.get('name')!r} must contain cards")
-        cards[:] = [
+        valid_cards = [
             card
             for card in cards
             if "logo" not in str(card.get("name") or "").casefold()
@@ -792,9 +793,29 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
                 re.IGNORECASE,
             )
         ]
+        unique_cards: dict[str, dict[str, Any]] = {}
+        for card in valid_cards:
+            image_url = str(card.get("image_url") or "").strip().casefold()
+            base_number = str(card.get("number") or "").split("/", 1)[0].casefold()
+            identity = (
+                image_url
+                if image_url
+                else "|".join((
+                    str(card.get("name") or "").casefold(),
+                    base_number,
+                ))
+            )
+            current = unique_cards.get(identity)
+            if current is None or (
+                str(card.get("id") or "").startswith("csv-")
+                is False
+                and str(current.get("id") or "").startswith("csv-")
+            ):
+                unique_cards[identity] = card
+        cards = list(unique_cards.values())
         if not cards:
-            sets.remove(card_set)
             continue
+        card_set["cards"] = cards
         for card in cards:
             rate = card.get("pull_rate")
             if rate is not None and (not isinstance(rate, int) or rate < 1):
@@ -808,6 +829,8 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
                 )
             card["set_name"] = source_set_name
         choose_rated_card(cards, 0)
+        filtered_sets.append(card_set)
+    sets = filtered_sets
     if not sets:
         raise ValueError(f"{path} must contain at least one set with cards")
     return sets

@@ -78,6 +78,34 @@ class DropCommandTests(unittest.TestCase):
 
         self.assertEqual([card["name"] for card in sets[0]["cards"]], ["Pikachu"])
 
+    def test_load_drop_data_keeps_one_copy_of_duplicate_card_artwork(self):
+        original = {
+            "id": "sv1-1",
+            "name": "Pikachu",
+            "number": "1",
+            "image_url": "https://images.pokemontcg.io/sv1/1_hires.png",
+        }
+        csv_duplicate = {
+            **original,
+            "id": "csv-scarlet & violet-1/198",
+            "number": "1/198",
+        }
+        data = {
+            "sets": [
+                {
+                    "name": "Scarlet & Violet",
+                    "cards": [csv_duplicate, original],
+                }
+            ]
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as file:
+            json.dump(data, file)
+            file.flush()
+            sets = load_drop_data(Path(file.name))
+
+        self.assertEqual(len(sets[0]["cards"]), 1)
+        self.assertEqual(sets[0]["cards"][0]["id"], "sv1-1")
+
     def test_drop_alias_points_to_drop_command(self):
         cards = [
             {"id": str(index), "name": f"Card {index}", "image_url": "https://cards.example/card.png"}

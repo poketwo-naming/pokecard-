@@ -5,6 +5,7 @@ from typing import Any
 
 
 RARITY_WEIGHTS = {
+    "energy": 90,
     "common": 60,
     "uncommon": 22,
     "rare": 10,
@@ -17,6 +18,7 @@ RARITY_WEIGHTS = {
 }
 
 RELEASE_PD_AT_FIVE_STARS = {
+    "energy": 5,
     "common": 10,
     "uncommon": 20,
     "rare": 35,
@@ -72,6 +74,11 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
     identifier = (
         f"{card.get('id') or ''} {card.get('number') or ''}"
     ).casefold()
+    
+    # Energy cards are more common
+    if "energy" in name and re.search(r"\b(?:basic\s+)?(?:normal|fire|water|grass|electric|ice|fighting|poison|ground|flying|psychic|bug|rock|ghost|dragon|dark|steel|fairy)\s+energy\b", name):
+        return "energy"
+    
     is_gallery = bool(
         re.search(r"\b(?:tg|gg)\d+\b", identifier)
         or "trainer gallery" in rarity
