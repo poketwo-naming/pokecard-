@@ -54,6 +54,17 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(restarted.record_activity(1, 4, 411, 2, 10, 300), 456)
         self.assertIsNone(restarted.record_activity(2, 4, 411, 2, 10, 300))
 
+    def test_activity_drop_role_persists_with_settings(self):
+        self.assertFalse(self.store.set_activity_drop_role(1, 42))
+        self.store.set_activity_drop_channel(1, 123)
+        self.assertTrue(self.store.set_activity_drop_role(1, 42))
+
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+
+        self.assertEqual(restarted.activity_drop_role(1), 42)
+        self.assertIsNone(restarted.activity_drop_role(2))
+
     def test_each_copy_gets_a_unique_code_and_claims_persist(self):
         first_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         second_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)

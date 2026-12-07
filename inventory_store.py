@@ -150,6 +150,7 @@ class InventoryStore:
                 CREATE TABLE IF NOT EXISTS activity_drop_settings (
                     guild_id INTEGER PRIMARY KEY,
                     channel_id INTEGER NOT NULL,
+                    role_id INTEGER,
                     message_count INTEGER NOT NULL DEFAULT 0,
                     last_drop INTEGER NOT NULL DEFAULT 0
                 );
@@ -260,6 +261,14 @@ class InventoryStore:
                 connection.execute(
                     "ALTER TABLE trades ADD COLUMN responder_confirmed INTEGER NOT NULL DEFAULT 0"
                 )
+            activity_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(activity_drop_settings)")
+            }
+            if "role_id" not in activity_columns:
+                connection.execute(
+                    "ALTER TABLE activity_drop_settings ADD COLUMN role_id INTEGER"
+                )
 
             connection.execute(
                 """
@@ -281,6 +290,22 @@ class InventoryStore:
                    ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id""",
                 (guild_id, channel_id),
             )
+
+    def set_activity_drop_role(self, guild_id: int, role_id: int) -> bool:
+        with self._connection() as connection:
+            result = connection.execute(
+                "UPDATE activity_drop_settings SET role_id = ? WHERE guild_id = ?",
+                (role_id, guild_id),
+            )
+            return result.rowcount == 1
+
+    def activity_drop_role(self, guild_id: int) -> int | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT role_id FROM activity_drop_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+        return row["role_id"] if row and row["role_id"] is not None else None
 
     def record_activity(
         self, guild_id: int, user_id: int, now: int, threshold: int,

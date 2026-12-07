@@ -98,6 +98,10 @@ at expiry, it removes the buttons when it reconnects. Each user can run
 `p!drop`/`p!d` once every 20 minutes, claim one card every 10 minutes,
 and collect `p!daily` once every 24 hours. These cooldowns survive bot
 restarts when the same SQLite database is retained.
+Configure a role for automatic activity-drop notifications with
+`p!drop ping set @role`. The role is pinged only for activity drops, not manual
+`p!drop` commands. Configure the activity-drop channel first with
+`p!set drop channel #channel`.
 
 Release cards with `p!release <cardcode>` or the shorter `p!r <cardcode>`.
 Use `p!release all` / `p!r all` to release every available card. Payouts use

@@ -221,6 +221,7 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
             store.initialize()
             store.set_activity_drop_channel(1, 123)
+            store.set_activity_drop_role(1, 777)
             bot = create_bot([{"name": "Test", "cards": cards}], store)
             channel = Mock(spec=discord.TextChannel)
             channel.id = 123
@@ -241,7 +242,11 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                             content="hello", author=SimpleNamespace(id=user_id, bot=False), guild=guild,
                         ))
                     channel.send.assert_awaited_once()
-                    self.assertEqual(channel.send.await_args.args[0], "Activity drop!")
+                    self.assertEqual(
+                        channel.send.await_args.args[0], "<@&777> Activity drop!"
+                    )
+                    mentions = channel.send.await_args.kwargs["allowed_mentions"]
+                    self.assertEqual([role.id for role in mentions.roles], [777])
                     self.assertIsInstance(channel.send.await_args.kwargs["view"], DropClaimView)
                     drop = store.pending_drops(now=1000)[0]
                     self.assertEqual((drop["channel_id"], drop["dropper_id"]), (123, 0))
@@ -280,6 +285,34 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             await command.callback(ctx, channel)
             store.set_activity_drop_channel.assert_called_once_with(1, 123)
             self.assertTrue(command.checks)
+        finally:
+            await bot.close()
+
+    async def test_activity_drop_ping_role_configuration_does_not_use_drop_cooldown(self):
+        store = Mock()
+        store.set_activity_drop_role.return_value = True
+        bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], store)
+        ctx = Mock()
+        ctx.guild = Mock()
+        ctx.guild.id = 1
+        ctx.guild.me.guild_permissions.mention_everyone = False
+        ctx.author.guild_permissions.manage_guild = True
+        ctx.send = AsyncMock()
+        role = Mock(spec=discord.Role)
+        role.id = 777
+        role.mention = "<@&777>"
+        role.mentionable = True
+        try:
+            with patch(
+                "drop_bot.commands.RoleConverter.convert",
+                new_callable=AsyncMock,
+                return_value=role,
+            ):
+                await bot.get_command("drop").callback(
+                    ctx, set_name="ping set @Drops"
+                )
+            store.set_activity_drop_role.assert_called_once_with(1, 777)
+            store.acquire_cooldown.assert_not_called()
         finally:
             await bot.close()
 

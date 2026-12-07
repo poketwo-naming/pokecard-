@@ -666,6 +666,7 @@ def create_bot(
         channel_id: int, send: Callable[..., Awaitable[discord.Message]],
         cards: list[dict[str, Any]], dropper_id: int,
         content: str, mentioned_users: list[int],
+        mention_role_id: int | None = None,
     ) -> bool:
         try:
             image = await asyncio.to_thread(create_drop_image, cards)
@@ -693,10 +694,16 @@ def create_bot(
                 content += "\nA card from your wishlist is dropping: " + ", ".join(
                     f"<@{user_id}>" for user_id in last_chunk
                 )
+            if mention_role_id is not None:
+                content = f"<@&{mention_role_id}> {content}"
             message = await send(
                 content, file=discord.File(image, filename="drop.png"), view=view,
                 allowed_mentions=discord.AllowedMentions(
-                    everyone=False, roles=False,
+                    everyone=False,
+                    roles=(
+                        [discord.Object(id=mention_role_id)]
+                        if mention_role_id is not None else False
+                    ),
                     users=[discord.Object(id=user_id) for user_id in [*mentioned_users, *last_chunk]],
                     replied_user=False,
                 ),
@@ -730,7 +737,15 @@ def create_bot(
                         else:
                             counts = store.wishlist_counts()
                             cards = draw_mixed_drop(sets, wishlist_counts=counts)
-                            if await publish_drop(channel.id, channel.send, list(cards), 0, "Activity drop!", []):
+                            if await publish_drop(
+                                channel.id,
+                                channel.send,
+                                list(cards),
+                                0,
+                                "Activity drop!",
+                                [],
+                                store.activity_drop_role(guild_id),
+                            ):
                                 store.finish_activity_drop(guild_id, int(time.time()))
         finally:
             await bot.process_commands(message)
@@ -954,6 +969,39 @@ def create_bot(
 
     @bot.command(name="drop", aliases=["d"])
     async def drop(ctx: commands.Context, *, set_name: str | None = None) -> None:
+        ping_setting = re.fullmatch(
+            r"\s*ping\s+set\s+(.+?)\s*", set_name or "", re.IGNORECASE
+        )
+        if ping_setting:
+            if not ctx.guild:
+                await ctx.send("This setting can only be configured in a server.")
+                return
+            if not ctx.author.guild_permissions.manage_guild:
+                await ctx.send("You need the Manage Server permission to set the activity-drop ping role.")
+                return
+            try:
+                role = await commands.RoleConverter().convert(
+                    ctx, ping_setting.group(1)
+                )
+            except commands.BadArgument:
+                await ctx.send("Use `p!drop ping set @role`.")
+                return
+            permissions = ctx.guild.me.guild_permissions
+            if not role.mentionable and not permissions.mention_everyone:
+                await ctx.send(
+                    "I can't ping that role. Make it mentionable or grant me "
+                    "the Mention @everyone permission."
+                )
+                return
+            if not store.set_activity_drop_role(ctx.guild.id, role.id):
+                await ctx.send(
+                    "Set an activity-drop channel first with "
+                    "`p!set drop channel #channel`."
+                )
+                return
+            await ctx.send(f"Activity drops will now ping {role.mention}.")
+            return
+
         retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
         if retry_after:
             minutes, seconds = divmod(math.ceil(retry_after), 60)
