@@ -511,10 +511,54 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                      patch("drop_bot.create_drop_image", side_effect=[OSError("bad image"), BytesIO(b"image")]), \
                      patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
                     await bot.on_message(message)
-                    self.assertIn("Couldn't load", channel.send.await_args.args[0])
+                    channel.send.assert_not_awaited()
                     message.author.id = 2
                     await bot.on_message(message)
                     self.assertEqual(channel.send.await_args.args[0], "Activity drop!")
+                    self.assertEqual(len(store.pending_drops(now=1000)), 1)
+            finally:
+                await bot.close()
+
+    async def test_failed_user_drop_is_silent_and_refunds_drop_cooldown(self):
+        cards = [
+            {
+                "id": str(index),
+                "name": f"Card {index}",
+                "set_name": "Test",
+                "image_url": f"https://cards/{index}.png",
+            }
+            for index in range(3)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.author.mention = "<@42>"
+            ctx.channel.id = 123
+            ctx.send = AsyncMock(return_value=SimpleNamespace(id=99))
+            try:
+                with patch(
+                    "drop_bot.create_drop_image",
+                    side_effect=[OSError("bad image"), BytesIO(b"image")],
+                ), patch(
+                    "drop_bot.draw_mixed_drop", return_value=cards
+                ), patch(
+                    "drop_bot.expire_drop_message", new_callable=AsyncMock
+                ), patch(
+                    "drop_bot.time.time", return_value=1000
+                ):
+                    command = bot.get_command("drop")
+                    await command.callback(ctx)
+                    ctx.send.assert_not_awaited()
+
+                    await command.callback(ctx)
+                    self.assertEqual(ctx.send.await_count, 1)
+                    self.assertEqual(
+                        ctx.send.await_args.args[0],
+                        "<@42> dropped these cards!",
+                    )
                     self.assertEqual(len(store.pending_drops(now=1000)), 1)
             finally:
                 await bot.close()

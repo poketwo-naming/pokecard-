@@ -1044,6 +1044,14 @@ class InventoryStore:
             )
         return 0
 
+    def refund_cooldown(self, owner_id: int, action: str) -> bool:
+        with self._connection() as connection:
+            result = connection.execute(
+                "DELETE FROM user_cooldowns WHERE owner_id = ? AND action = ?",
+                (owner_id, action),
+            )
+            return result.rowcount > 0
+
     def get_user_items(self, owner_id: int) -> dict[str, int]:
         with self._connection() as connection:
             row = connection.execute(

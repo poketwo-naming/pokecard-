@@ -228,6 +228,23 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.acquire_cooldown(42, "drop", 1200, now=12), 0)
         self.assertEqual(self.store.acquire_cooldown(42, "daily", 86400, now=12), 86399)
 
+    def test_refund_cooldown_only_removes_the_requested_user_action(self):
+        self.store.acquire_cooldown(42, "drop", 1200, now=10)
+        self.store.acquire_cooldown(42, "daily", 86400, now=10)
+        self.store.acquire_cooldown(43, "drop", 1200, now=10)
+
+        self.assertTrue(self.store.refund_cooldown(42, "drop"))
+        self.assertFalse(self.store.refund_cooldown(42, "drop"))
+        self.assertEqual(
+            self.store.acquire_cooldown(42, "drop", 1200, now=11), 0
+        )
+        self.assertEqual(
+            self.store.acquire_cooldown(42, "daily", 86400, now=11), 86399
+        )
+        self.assertEqual(
+            self.store.acquire_cooldown(43, "drop", 1200, now=11), 1199
+        )
+
     def test_simultaneous_cooldown_attempts_only_allow_one(self):
         def acquire(_):
             return InventoryStore(self.store.path).acquire_cooldown(

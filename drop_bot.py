@@ -877,7 +877,14 @@ def create_bot(
         try:
             image = await asyncio.to_thread(create_drop_image, cards)
         except (requests.RequestException, OSError, ValueError) as error:
-            await send(f"Couldn't load the card images for this drop: {error}")
+            if dropper_id:
+                store.refund_cooldown(dropper_id, "drop")
+            logger.exception(
+                "Couldn't load card images for a drop in channel %s (dropper %s): %s",
+                channel_id,
+                dropper_id,
+                error,
+            )
             return False
 
         expires_at = int(time.time()) + DROP_CLAIM_TIMEOUT_SECONDS
