@@ -196,6 +196,21 @@ class TradeTests(unittest.TestCase):
         self.assertIn(trade_id_3, trade_ids)
         self.assertNotIn(trade_id_1, trade_ids)
 
+    def test_active_trade_is_recoverable_after_an_in_memory_state_reset(self):
+        trade_id = self.store.create_trade(123, 456)
+
+        restarted = InventoryStore(self.db_path)
+        restarted.initialize()
+
+        self.assertEqual(
+            [trade["trade_id"] for trade in restarted.get_active_trades(123)],
+            [trade_id],
+        )
+        self.assertEqual(
+            [trade["trade_id"] for trade in restarted.get_active_trades(456)],
+            [trade_id],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1325,11 +1325,21 @@ def create_bot(
         
         return embed
 
+    def restore_active_trades(user_id: int) -> None:
+        if not hasattr(bot, "active_trades"):
+            bot.active_trades = {}
+        for trade in store.get_active_trades(user_id):
+            trade_id = trade["trade_id"]
+            bot.active_trades[trade_id] = {
+                **bot.active_trades.get(trade_id, {}),
+                "initiator_id": trade["initiator_id"],
+                "responder_id": trade["responder_id"],
+            }
+
     @bot.command(name="t", aliases=["trade"])
     async def trade(ctx: commands.Context, *args) -> None:
         """Initiate/manage trades. p!t <user> to start, p!t to view, p!t x to cancel, p!t c to confirm."""
-        if not hasattr(bot, "active_trades"):
-            bot.active_trades = {}
+        restore_active_trades(ctx.author.id)
         
         # Parse arguments
         if len(args) == 0:
@@ -1522,6 +1532,12 @@ def create_bot(
                     f"Use `p!t x` to cancel it first, or `p!t c` to confirm it."
                 )
                 return
+            if store.get_active_trades(user.id):
+                await ctx.send(
+                    f"❌ {user.mention} already has an active trade. "
+                    "They must confirm or cancel it before starting another."
+                )
+                return
             
             trade_id = store.create_trade(ctx.author.id, user.id)
             
@@ -1562,9 +1578,7 @@ def create_bot(
     @bot.command(name="tc", aliases=["tconf", "trade_confirm", "confirm"])
     async def trade_confirm(ctx: commands.Context) -> None:
         """Confirm an active trade. Both players must confirm for the trade to complete."""
-        if not hasattr(bot, "active_trades"):
-            await ctx.send("No active trades found.")
-            return
+        restore_active_trades(ctx.author.id)
         
         # Find trade involving this user
         user_trade = None
@@ -1644,9 +1658,7 @@ def create_bot(
     @bot.command(name="ta", aliases=["trade_add", "tadd"])
     async def trade_add(ctx: commands.Context, *items) -> None:
         """Add items to your active trade. Format: p!ta 583 456 100pd 2sleeves or p!ta all"""
-        if not hasattr(bot, "active_trades"):
-            await ctx.send("No active trades.")
-            return
+        restore_active_trades(ctx.author.id)
         
         # Find trade involving this user
         user_trade_id = None
