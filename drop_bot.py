@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -73,8 +74,23 @@ def card_label(card: dict[str, Any]) -> str:
 def search_wishlist_cards(
     cards: list[dict[str, Any]], query: str, counts: dict[str, int]
 ) -> list[dict[str, Any]]:
+    number_match = re.fullmatch(r"(.+?)\s+(\d+/\d+)", query.strip())
+    name_query = number_match.group(1) if number_match else query
+    number_query = number_match.group(2) if number_match else None
+
+    def matches(card: dict[str, Any]) -> bool:
+        if name_query.casefold() not in card["name"].casefold():
+            return False
+        if number_query is None:
+            return True
+        card_number = str(card.get("number") or "")
+        return (
+            card_number.casefold() == number_query.casefold()
+            or card_number.casefold() == number_query.split("/", 1)[0]
+        )
+
     return sorted(
-        (card for card in cards if query.casefold() in card["name"].casefold()),
+        (card for card in cards if matches(card)),
         key=lambda card: (
             -counts.get(str(card["id"]), 0),
             RARITY_WEIGHTS[drop_rarity(card)] if not counts.get(str(card["id"]), 0) else 0,
@@ -84,12 +100,19 @@ def search_wishlist_cards(
 
 
 class InventoryPaginationView(discord.ui.View):
-    def __init__(self, owner_id: int, store: InventoryStore, page: int, total_pages: int):
+    def __init__(
+        self, owner_id: int, store: InventoryStore, page: int, total_pages: int,
+        category: str | None = None, query: str | None = None,
+        order: str = "time",
+    ):
         super().__init__(timeout=180)
         self.owner_id = owner_id
         self.store = store
         self.page = page
         self.total_pages = total_pages
+        self.category = category
+        self.query = query
+        self.order = order
         self.prev_button = discord.ui.Button(
             label="← Previous", style=discord.ButtonStyle.secondary, disabled=page <= 1
         )
@@ -112,7 +135,9 @@ class InventoryPaginationView(discord.ui.View):
 
     async def prev_page(self, interaction: discord.Interaction) -> None:
         self.page -= 1
-        total, cards = self.store.inventory_page(self.owner_id, self.page)
+        total, cards = self.store.inventory_page(
+            self.owner_id, self.page, self.category, self.query, self.order
+        )
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
         await interaction.response.edit_message(
@@ -122,7 +147,9 @@ class InventoryPaginationView(discord.ui.View):
 
     async def next_page(self, interaction: discord.Interaction) -> None:
         self.page += 1
-        total, cards = self.store.inventory_page(self.owner_id, self.page)
+        total, cards = self.store.inventory_page(
+            self.owner_id, self.page, self.category, self.query, self.order
+        )
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
         await interaction.response.edit_message(
@@ -782,13 +809,45 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="dex")
-    async def dex(ctx: commands.Context, page: int = 1) -> None:
+    async def dex(ctx: commands.Context, *, arguments: str = "") -> None:
+        page = 1
+        category: str | None = None
+        query: str | None = None
+        order = "time"
+        order_match = re.search(
+            r"(?:^|\s)ordered\s+(rarity|time|wishlist|set|alphabetic)\s*$",
+            arguments,
+            re.IGNORECASE,
+        )
+        if order_match:
+            order = order_match.group(1).lower()
+            arguments = arguments[:order_match.start()].strip()
+        filter_match = re.fullmatch(r"\s*--([nsp])\s+(.+?)\s*", arguments, re.IGNORECASE)
+        if filter_match:
+            category = filter_match.group(1).lower()
+            query = filter_match.group(2).strip()
+        elif arguments.strip():
+            try:
+                page = int(arguments.strip())
+            except ValueError:
+                await ctx.send(
+                    "Use `p!dex <page>`, `p!dex --n <card name>`, "
+                    "`p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. "
+                    "Add `ordered rarity|time|wishlist|set|alphabetic`."
+                )
+                return
+
         if page < 1:
             await ctx.send("Page numbers start at 1. Use `p!dex <page>`.")
             return
 
-        total, cards = store.inventory_page(ctx.author.id, page)
+        total, cards = store.inventory_page(
+            ctx.author.id, page, category, query, order
+        )
         total_pages = max(1, math.ceil(total / 20))
+        if category and total == 0:
+            await ctx.send("No cards in your Pokédex match that filter.")
+            return
         if page > total_pages:
             await ctx.send(
                 f"That page is empty. Your Pokédex has {total_pages} page(s); "
@@ -796,13 +855,15 @@ def create_bot(
             )
             return
 
-        view = InventoryPaginationView(ctx.author.id, store, page, total_pages)
+        view = InventoryPaginationView(
+            ctx.author.id, store, page, total_pages, category, query, order
+        )
         await ctx.send(
             embed=create_inventory_embed(cards, page, total_pages, total),
             view=view
         )
 
-    @bot.group(name="wishlist", invoke_without_command=True)
+    @bot.group(name="wishlist", aliases=["wl"], invoke_without_command=True)
     async def wishlist(ctx: commands.Context) -> None:
         cards = store.wishlist_cards(ctx.author.id)
         counts = store.wishlist_counts()

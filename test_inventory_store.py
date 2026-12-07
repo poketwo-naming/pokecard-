@@ -174,6 +174,72 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(len(first_page), 20)
         self.assertEqual(len(second_page), 1)
 
+    def test_inventory_page_filters_by_name_set_and_pokemon(self):
+        inventory_cards = [
+            {"id": "pika-a", "name": "Pikachu ex", "set_name": "Surging Sparks"},
+            {"id": "pika-b", "name": "Pikachu", "set_name": "151"},
+            {"id": "char", "name": "Charizard ex", "set_name": "Obsidian Flames"},
+        ]
+        for card in inventory_cards:
+            drop_id = self.store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=999
+            )
+            self.store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+
+        self.assertEqual(self.store.inventory_page(42, 1, "n", "char")[0], 1)
+        self.assertEqual(
+            self.store.inventory_page(42, 1, "s", "surging")[1][0]["name"],
+            "Pikachu ex",
+        )
+        self.assertEqual(self.store.inventory_page(42, 1, "p", "pikachu")[0], 2)
+        self.assertEqual(self.store.inventory_page(42, 1, "n", "mew")[0], 0)
+
+    def test_inventory_page_supports_each_order(self):
+        inventory_cards = [
+            {
+                "id": "common",
+                "name": "Zubat",
+                "set_name": "Beta",
+                "rarity": "Common",
+            },
+            {
+                "id": "rare",
+                "name": "Bulbasaur",
+                "set_name": "Alpha",
+                "rarity": "Hyper Rare",
+            },
+            {
+                "id": "other",
+                "name": "Mew",
+                "set_name": "Gamma",
+                "rarity": "Rare",
+            },
+        ]
+        for card in inventory_cards:
+            drop_id = self.store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=999
+            )
+            self.store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+        self.store.add_wishlist_card(1, inventory_cards[0])
+        self.store.add_wishlist_card(2, inventory_cards[0])
+        self.store.add_wishlist_card(1, inventory_cards[1])
+
+        def names(order):
+            return [
+                card["name"]
+                for card in self.store.inventory_page(42, 1, order=order)[1]
+            ]
+
+        self.assertEqual(names("rarity")[0], "Bulbasaur")
+        self.assertEqual(names("wishlist")[:2], ["Zubat", "Bulbasaur"])
+        self.assertEqual(names("alphabetic"), ["Bulbasaur", "Mew", "Zubat"])
+        self.assertEqual(names("set"), ["Bulbasaur", "Zubat", "Mew"])
+        self.assertEqual(names("time")[0], "Mew")
+
     def test_wishlist_limit_duplicates_removal_and_persistence(self):
         for index in range(15):
             self.store.add_wishlist_card(42, {**cards()[0], "id": str(index)})

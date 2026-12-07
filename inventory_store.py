@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from drop_logic import release_pokedollars
+from drop_logic import RARITY_WEIGHTS, drop_rarity, release_pokedollars
 
 
 PAGE_SIZE = 20
@@ -607,30 +607,85 @@ class InventoryStore:
         return {**card, "card_code": card_code, "print_number": print_number}
 
     def inventory_page(
-        self, owner_id: int, page: int
+        self, owner_id: int, page: int, category: str | None = None,
+        query: str | None = None, order: str = "time",
     ) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
+        if category is not None and category not in {"n", "s", "p"}:
+            raise ValueError("Unknown inventory filter")
+        if category is not None and not query:
+            raise ValueError("Inventory filters require a query")
+        if order not in {"rarity", "time", "wishlist", "set", "alphabetic"}:
+            raise ValueError("Unknown inventory order")
 
         offset = (page - 1) * PAGE_SIZE
+        condition = ""
+        filter_values: tuple[Any, ...] = ()
+        if category is not None:
+            escaped_query = (
+                str(query)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            column = "i.set_name" if category == "s" else "i.name"
+            condition = f"AND {column} LIKE ? ESCAPE '\\'"
+            filter_values = (f"%{escaped_query}%",)
+
+        if order == "rarity":
+            order_by = "i.claimed_at DESC, i.rowid DESC"
+        elif order == "wishlist":
+            order_by = (
+                "(SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id) DESC, "
+                "i.claimed_at DESC, i.rowid DESC"
+            )
+        elif order == "set":
+            order_by = (
+                "i.set_name COLLATE NOCASE, i.name COLLATE NOCASE, "
+                "i.claimed_at DESC, i.rowid DESC"
+            )
+        elif order == "alphabetic":
+            order_by = (
+                "i.name COLLATE NOCASE, i.set_name COLLATE NOCASE, "
+                "i.claimed_at DESC, i.rowid DESC"
+            )
+        else:
+            order_by = "i.claimed_at DESC, i.rowid DESC"
+
         with self._connection() as connection:
             total = connection.execute(
-                "SELECT COUNT(*) FROM inventory WHERE owner_id = ?", (owner_id,)
+                f"SELECT COUNT(*) FROM inventory i WHERE i.owner_id = ? {condition}",
+                (owner_id, *filter_values),
             ).fetchone()[0]
             rows = connection.execute(
-                """
+                f"""
                 SELECT i.card_code, i.card_id, i.name, i.set_name, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
                 FROM inventory i
-                WHERE i.owner_id = ?
-                ORDER BY i.claimed_at DESC, i.rowid DESC
-                LIMIT ? OFFSET ?
+                WHERE i.owner_id = ? {condition}
+                ORDER BY {order_by}
+                {"LIMIT ? OFFSET ?" if order != "rarity" else ""}
                 """,
-                (owner_id, PAGE_SIZE, offset),
+                (
+                    (owner_id, *filter_values, PAGE_SIZE, offset)
+                    if order != "rarity"
+                    else (owner_id, *filter_values)
+                ),
             ).fetchall()
-        return total, [dict(row) for row in rows]
+        cards = [dict(row) for row in rows]
+        if order == "rarity":
+            cards.sort(
+                key=lambda card: (
+                    RARITY_WEIGHTS[drop_rarity(card)],
+                    card["name"].casefold(),
+                    card["set_name"].casefold(),
+                )
+            )
+            cards = cards[offset:offset + PAGE_SIZE]
+        return total, cards
 
     def get_all_user_cards(self, owner_id: int) -> list[dict[str, Any]]:
         """Get all cards owned by a user."""

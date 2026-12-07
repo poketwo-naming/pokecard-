@@ -80,11 +80,18 @@ drop expires while it is running, and saved contests resume after a restart.
 Claimed cards
 are saved to the local SQLite inventory with a unique code for each copy.
 `p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
-to view page two. The inventory is a Discord embed; each row shows a card
-symbol, card name, set name, global print number for that exact card, and its
-unique copy code.
+to view page two. Filter it with `p!dex --n <card name>`,
+`p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. Add
+`ordered rarity`, `ordered time`, `ordered wishlist`, `ordered set`, or
+`ordered alphabetic` to change the sort order (for example,
+`p!dex --p Pikachu ordered rarity`). The inventory is a Discord embed; each
+row shows a card symbol, card name, set name, global print number for that
+exact card, and its unique copy code.
 The number after `♡` is how many users have that exact card on their wishlists,
 not the number of copies owned.
+Use `p!wishlist add <Pokémon name>` (or `p!wl add`) to add a wishlist card.
+Include its collector number, such as `p!wl add Pikachu 104/495`, to narrow the
+results to the requested print.
 Successful claims are announced publicly in the channel. Drops expire after
 one minute, and their buttons are removed automatically. If the bot is offline
 at expiry, it removes the buttons when it reconnects. Each user can run

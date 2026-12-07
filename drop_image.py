@@ -12,23 +12,16 @@ PADDING = 16
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 16_000_000
 BACKGROUND = (31, 31, 35)
-FALLBACK_IMAGE_COLOR = (100, 100, 100)
-
-
-def _create_placeholder_image() -> Image.Image:
-    """Create a placeholder image for missing card artwork."""
-    image = Image.new("RGB", CARD_SIZE, FALLBACK_IMAGE_COLOR)
-    return image
 
 
 def _fetch_card_image(image_url: str) -> Image.Image:
-    """Fetch and validate a card image, with fallback for missing images.
+    """Fetch and validate a card image.
     
     Args:
         image_url: URL to the card image
         
     Returns:
-        PIL Image object (placeholder if image is unavailable)
+        PIL Image object
         
     Raises:
         ValueError: If the image is corrupted or too large
@@ -36,9 +29,8 @@ def _fetch_card_image(image_url: str) -> Image.Image:
     try:
         response = requests.get(image_url, timeout=15)
         
-        # If image is not found, return a placeholder
         if response.status_code == 404:
-            return _create_placeholder_image()
+            raise ValueError(f"Card image was not found: {image_url}")
         
         response.raise_for_status()
         
@@ -51,10 +43,7 @@ def _fetch_card_image(image_url: str) -> Image.Image:
             image = source.convert("RGB")
             image.thumbnail(CARD_SIZE, Image.Resampling.LANCZOS)
             return image
-    except requests.RequestException as e:
-        # Network errors or other request issues - use placeholder
-        if isinstance(e, requests.HTTPError) and e.response.status_code == 404:
-            return _create_placeholder_image()
+    except requests.RequestException:
         raise
 
 
@@ -66,11 +55,9 @@ def create_drop_image(cards: Sequence[Mapping[str, Any]]) -> BytesIO:
     for card in cards:
         image_url = card.get("image_url")
         
-        # Use placeholder if no image URL is available
         if not image_url:
-            image = _create_placeholder_image()
-        else:
-            image = _fetch_card_image(image_url)
+            raise ValueError(f"{card.get('name') or 'Card'} has no image URL")
+        image = _fetch_card_image(image_url)
         
         images.append(image)
 

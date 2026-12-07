@@ -93,6 +93,22 @@ class DropCommandTests(unittest.TestCase):
         result = search_wishlist_cards(cards, "pikachu", {"wanted": 1})
         self.assertEqual([card["id"] for card in result], ["wanted", "gold", "rare", "unknown", "common"])
 
+    def test_search_supports_card_numbers_including_bare_catalog_numbers(self):
+        cards = [
+            {"id": "1", "name": "Cubone", "set_name": "151", "number": "104"},
+            {"id": "2", "name": "Cubone", "set_name": "Paldea Evolved", "number": "135/193"},
+            {"id": "3", "name": "Other", "set_name": "151", "number": "104"},
+        ]
+
+        self.assertEqual(
+            [card["id"] for card in search_wishlist_cards(cards, "cubone 104/495", {})],
+            ["1"],
+        )
+        self.assertEqual(
+            [card["id"] for card in search_wishlist_cards(cards, "cubone 135/193", {})],
+            ["2"],
+        )
+
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_release_alias_supports_one_card_and_all(self):
@@ -624,16 +640,57 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], Mock())
         bot._connection.user = SimpleNamespace(id=999)
         try:
-            for content in ("p!drop", "p!d", "p!dex", "p!sets",
-                            "P!drop", "P!d", "P!dex", "P!sets"):
+            for content in ("p!drop", "p!d", "p!dex", "p!sets", "p!wl",
+                            "P!drop", "P!d", "P!dex", "P!sets", "P!wl"):
                 message = SimpleNamespace(
                     content=content, author=SimpleNamespace(id=1, bot=False),
                     _state=bot._connection,
                 )
                 context = await bot.get_context(message)
                 self.assertIsNotNone(context.command, content)
+            wishlist_add = bot.get_command("wl add")
+            self.assertIs(wishlist_add, bot.get_command("wishlist add"))
         finally:
             await bot.close()
+
+    async def test_dex_filters_owned_cards_by_name_set_and_pokemon(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            cards = [
+                {"id": "pika-a", "name": "Pikachu ex", "set_name": "Surging Sparks"},
+                {"id": "pika-b", "name": "Pikachu", "set_name": "151"},
+                {"id": "char", "name": "Charizard ex", "set_name": "Obsidian Flames"},
+            ]
+            for card in cards:
+                drop_id = store.create_drop(
+                    1, [card, card, card], expires_at=100, dropper_id=1
+                )
+                store.claim_card(
+                    drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+                )
+            bot = create_bot([{"name": "All", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                command = bot.get_command("dex")
+                for arguments, expected_name, expected_count in (
+                    ("--n Charizard", "Charizard ex", 1),
+                    ("--s surging", "Pikachu ex", 1),
+                    ("--p Pikachu", "Pikachu ex", 2),
+                ):
+                    await command.callback(ctx, arguments=arguments)
+                    embed = ctx.send.await_args.kwargs["embed"]
+                    self.assertIn(expected_name, embed.description)
+                    self.assertIn(f"{expected_count} card(s)", embed.footer.text)
+                await command.callback(ctx, arguments="ordered alphabetic")
+                self.assertTrue(
+                    ctx.send.await_args.kwargs["embed"].description.index("Charizard ex")
+                    < ctx.send.await_args.kwargs["embed"].description.index("Pikachu")
+                )
+            finally:
+                await bot.close()
 
     async def test_default_drop_mixes_sets_but_named_drop_stays_in_set(self):
         sets = [

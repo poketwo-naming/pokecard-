@@ -45,33 +45,40 @@ class DropImageTests(unittest.TestCase):
         self.assertEqual(get.call_count, 3)
 
     @patch("drop_image.requests.get")
-    def test_uses_placeholder_for_missing_images(self, get):
-        # First card: 200 OK, Second card: 404 Not Found, Third card: 200 OK
+    def test_rejects_missing_images_instead_of_showing_placeholder_card(self, get):
         response1 = Mock()
         response1.status_code = 200
         response1.content = image_bytes((200, 20, 20))
-        
+
         response2 = Mock()
         response2.status_code = 404
-        
+
         response3 = Mock()
         response3.status_code = 200
         response3.content = image_bytes((20, 20, 200))
-        
+
         get.side_effect = [response1, response2, response3]
 
-        result = create_drop_image(
-            [
-                {"name": "card1", "image_url": "https://cards/1.png"},
-                {"name": "card2", "image_url": "https://cards/2.png"},
-                {"name": "card3", "image_url": "https://cards/3.png"},
-            ]
-        )
+        with self.assertRaisesRegex(ValueError, "Card image was not found"):
+            create_drop_image(
+                [
+                    {"name": "card1", "image_url": "https://cards/1.png"},
+                    {"name": "card2", "image_url": "https://cards/2.png"},
+                    {"name": "card3", "image_url": "https://cards/3.png"},
+                ]
+            )
 
-        with Image.open(result) as image:
-            expected_width = PADDING * 2 + CARD_SIZE[0] * 3 + GAP * 2
-            self.assertEqual(image.size, (expected_width, PADDING * 2 + CARD_SIZE[1]))
-        self.assertEqual(get.call_count, 3)
+        self.assertEqual(get.call_count, 2)
+
+    def test_rejects_cards_without_an_image_url(self):
+        with self.assertRaisesRegex(ValueError, "has no image URL"):
+            create_drop_image(
+                [
+                    {"name": "card1"},
+                    {"name": "card2", "image_url": "https://cards/2.png"},
+                    {"name": "card3", "image_url": "https://cards/3.png"},
+                ]
+            )
 
     def test_requires_exactly_three_cards(self):
         with self.assertRaises(ValueError):
