@@ -90,11 +90,21 @@ class DropImageTests(unittest.TestCase):
         create_drop_image(
             [
                 {
-                    "id": f"pgo-{number}",
+                    "id": (
+                        f"pgo-{number}"
+                        if number != 18
+                        else "csv-sword & shield-18/78"
+                    ),
                     "name": name,
-                    "image_url": f"https://cardcodex.com/broken/{number}",
+                    "image_url": (
+                        f"https://cardcodex.com/broken/pokemon-pgo-{number}-card.png"
+                    ),
                 }
-                for number, name in ((1, "Bulbasaur"), (13, "Numel"), (55, "Snorlax"))
+                for number, name in (
+                    (1, "Bulbasaur"),
+                    (13, "Numel"),
+                    (18, "Radiant Blastoise"),
+                )
             ]
         )
 
@@ -103,7 +113,7 @@ class DropImageTests(unittest.TestCase):
             [
                 "https://images.pokemontcg.io/pgo/1_hires.png",
                 "https://images.pokemontcg.io/pgo/13_hires.png",
-                "https://images.pokemontcg.io/pgo/55_hires.png",
+                "https://images.pokemontcg.io/pgo/18_hires.png",
             ],
         )
 

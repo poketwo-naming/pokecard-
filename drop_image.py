@@ -50,7 +50,7 @@ def _fetch_card_image(image_url: str) -> Image.Image:
 
 def _card_image_url(card: Mapping[str, Any]) -> str:
     image_url = str(card.get("image_url") or "").strip()
-    pokemon_go_id = re.fullmatch(r"pgo-(\d+)", str(card.get("id") or ""))
+    pokemon_go_id = re.search(r"(?:^|[-_])pgo-(\d+)(?:[-_.]|$)", image_url)
     if pokemon_go_id and "cardcodex.com" in image_url:
         return (
             "https://images.pokemontcg.io/pgo/"
