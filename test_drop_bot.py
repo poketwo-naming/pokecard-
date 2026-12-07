@@ -45,6 +45,7 @@ class DropCommandTests(unittest.TestCase):
                 {
                     "name": "Pikachu",
                     "set_name": "Perfect Order",
+                    "rarity": "Rare Holo",
                     "print_number": 41,
                     "card_code": "ABC123",
                 }
@@ -56,6 +57,7 @@ class DropCommandTests(unittest.TestCase):
 
         self.assertIn("Pikachu", embed.description)
         self.assertIn("Perfect Order", embed.description)
+        self.assertIn("Rare", embed.description)
         self.assertIn("Print #41", embed.description)
         self.assertIn("ABC123", embed.description)
         self.assertIn("♡ 0", embed.description)

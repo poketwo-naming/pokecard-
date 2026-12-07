@@ -80,6 +80,33 @@ class DropImageTests(unittest.TestCase):
                 ]
             )
 
+    @patch("drop_image.requests.get")
+    def test_replaces_broken_pokemon_go_cardcodex_urls(self, get):
+        response = Mock()
+        response.status_code = 200
+        response.content = image_bytes((20, 200, 20))
+        get.side_effect = [response, response, response]
+
+        create_drop_image(
+            [
+                {
+                    "id": f"pgo-{number}",
+                    "name": name,
+                    "image_url": f"https://cardcodex.com/broken/{number}",
+                }
+                for number, name in ((1, "Bulbasaur"), (13, "Numel"), (55, "Snorlax"))
+            ]
+        )
+
+        self.assertEqual(
+            [call.args[0] for call in get.call_args_list],
+            [
+                "https://images.pokemontcg.io/pgo/1_hires.png",
+                "https://images.pokemontcg.io/pgo/13_hires.png",
+                "https://images.pokemontcg.io/pgo/55_hires.png",
+            ],
+        )
+
     def test_requires_exactly_three_cards(self):
         with self.assertRaises(ValueError):
             create_drop_image([])

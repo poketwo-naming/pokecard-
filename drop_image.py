@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from io import BytesIO
+import re
 from typing import Any
 
 import requests
@@ -47,17 +48,26 @@ def _fetch_card_image(image_url: str) -> Image.Image:
         raise
 
 
+def _card_image_url(card: Mapping[str, Any]) -> str:
+    image_url = str(card.get("image_url") or "").strip()
+    pokemon_go_id = re.fullmatch(r"pgo-(\d+)", str(card.get("id") or ""))
+    if pokemon_go_id and "cardcodex.com" in image_url:
+        return (
+            "https://images.pokemontcg.io/pgo/"
+            f"{pokemon_go_id.group(1)}_hires.png"
+        )
+    if not image_url:
+        raise ValueError(f"{card.get('name') or 'Card'} has no image URL")
+    return image_url
+
+
 def create_drop_image(cards: Sequence[Mapping[str, Any]]) -> BytesIO:
     if len(cards) != 3:
         raise ValueError("A drop image requires exactly three cards")
 
     images: list[Image.Image] = []
     for card in cards:
-        image_url = card.get("image_url")
-        
-        if not image_url:
-            raise ValueError(f"{card.get('name') or 'Card'} has no image URL")
-        image = _fetch_card_image(image_url)
+        image = _fetch_card_image(_card_image_url(card))
         
         images.append(image)
 

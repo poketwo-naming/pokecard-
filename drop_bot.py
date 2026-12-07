@@ -45,11 +45,13 @@ logger = logging.getLogger(__name__)
 
 
 def create_inventory_embed(
-    cards: list[dict[str, Any]], page: int, total_pages: int, total: int
+    cards: list[dict[str, Any]], page: int, total_pages: int, total: int,
+    order: str = "time",
 ) -> discord.Embed:
     if cards:
         description = "\n".join(
             f"🃏 **{card['name']}** · {card['set_name']} · "
+            f"{drop_rarity(card).replace('_', ' ').title()} · "
             f"Print #{card['print_number']} · `{card['card_code']}` · "
             f"♡ {card.get('wishlist_count', 0)}"
             for card in cards
@@ -58,7 +60,7 @@ def create_inventory_embed(
         description = "Your Pokédex is empty. Claim a card from a `p!drop`."
 
     embed = discord.Embed(
-        title=f"Pokédex · Page {page}/{total_pages}",
+        title=f"Pokédex · Ordered by {order.title()} · Page {page}/{total_pages}",
         description=description,
         color=discord.Color.gold(),
     )
@@ -141,7 +143,9 @@ class InventoryPaginationView(discord.ui.View):
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
         await interaction.response.edit_message(
-            embed=create_inventory_embed(cards, self.page, self.total_pages, total),
+            embed=create_inventory_embed(
+                cards, self.page, self.total_pages, total, self.order
+            ),
             view=self
         )
 
@@ -153,7 +157,9 @@ class InventoryPaginationView(discord.ui.View):
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
         await interaction.response.edit_message(
-            embed=create_inventory_embed(cards, self.page, self.total_pages, total),
+            embed=create_inventory_embed(
+                cards, self.page, self.total_pages, total, self.order
+            ),
             view=self
         )
 
@@ -859,7 +865,7 @@ def create_bot(
             ctx.author.id, store, page, total_pages, category, query, order
         )
         await ctx.send(
-            embed=create_inventory_embed(cards, page, total_pages, total),
+            embed=create_inventory_embed(cards, page, total_pages, total, order),
             view=view
         )
 
