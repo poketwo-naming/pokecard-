@@ -1058,6 +1058,21 @@ class InventoryStore:
                 "total_pd": new_pd
             }
 
+    def get_user_cooldowns(self, owner_id: int, now: float | None = None) -> dict[str, float]:
+        """Get remaining cooldown times for user. Returns dict with action -> remaining seconds."""
+        current_time = time.time() if now is None else now
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT action, available_at FROM user_cooldowns WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchall()
+        
+        cooldowns = {}
+        for row in rows:
+            remaining = max(0, row["available_at"] - current_time)
+            cooldowns[row["action"]] = remaining
+        return cooldowns
+
     def reset_all_cooldowns(self, action: str = "claim") -> int:
         """Reset all cooldowns for a specific action. Returns number of users affected."""
         with self._connection() as connection:

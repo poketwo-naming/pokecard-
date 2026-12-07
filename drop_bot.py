@@ -922,6 +922,83 @@ def create_bot(
         embed.add_field(name="Sleeves", value=f"🛡️ {items['sleeves']}", inline=False)
         await ctx.send(embed=embed)
 
+    @bot.group(name="cd", invoke_without_command=True)
+    async def cooldowns(ctx: commands.Context) -> None:
+        """View your cooldowns for drop, grab, and daily commands."""
+        cooldowns = store.get_user_cooldowns(ctx.author.id)
+        
+        def format_cooldown(seconds: float) -> str:
+            if seconds <= 0:
+                return "✅ Ready"
+            minutes, secs = divmod(int(seconds), 60)
+            hours, mins = divmod(minutes, 60)
+            if hours > 0:
+                return f"⏱️ {hours}h {mins}m {secs}s"
+            elif mins > 0:
+                return f"⏱️ {mins}m {secs}s"
+            else:
+                return f"⏱️ {secs}s"
+        
+        embed = discord.Embed(
+            title="Your Cooldowns",
+            description="Time remaining for your actions:",
+            color=discord.Color.blue(),
+        )
+        
+        # Drop cooldown (20 minutes)
+        drop_cd = cooldowns.get("drop", 0)
+        embed.add_field(name="🃏 Drop", value=format_cooldown(drop_cd), inline=True)
+        
+        # Grab cooldown (we'll check if this exists, default to ready if not)
+        grab_cd = cooldowns.get("grab", 0)
+        embed.add_field(name="🎁 Grab", value=format_cooldown(grab_cd), inline=True)
+        
+        # Daily cooldown (24 hours for daily rewards)
+        daily_cd = cooldowns.get("daily", 0)
+        embed.add_field(name="📅 Daily", value=format_cooldown(daily_cd), inline=True)
+        
+        await ctx.send(embed=embed)
+
+    @cooldowns.command(name="drop")
+    async def cd_drop(ctx: commands.Context) -> None:
+        """Check your drop cooldown."""
+        cooldowns = store.get_user_cooldowns(ctx.author.id)
+        drop_cd = cooldowns.get("drop", 0)
+        
+        if drop_cd <= 0:
+            await ctx.send("✅ You can drop cards now! Use `p!drop` to start.")
+        else:
+            minutes, seconds = divmod(int(drop_cd), 60)
+            await ctx.send(f"⏱️ You can drop cards again in **{minutes}m {seconds}s**.")
+
+    @cooldowns.command(name="grab")
+    async def cd_grab(ctx: commands.Context) -> None:
+        """Check your grab cooldown."""
+        cooldowns = store.get_user_cooldowns(ctx.author.id)
+        grab_cd = cooldowns.get("grab", 0)
+        
+        if grab_cd <= 0:
+            await ctx.send("✅ You can grab a card now!")
+        else:
+            minutes, seconds = divmod(int(grab_cd), 60)
+            await ctx.send(f"⏱️ You can grab a card again in **{minutes}m {seconds}s**.")
+
+    @cooldowns.command(name="daily")
+    async def cd_daily(ctx: commands.Context) -> None:
+        """Check your daily cooldown."""
+        cooldowns = store.get_user_cooldowns(ctx.author.id)
+        daily_cd = cooldowns.get("daily", 0)
+        
+        if daily_cd <= 0:
+            await ctx.send("✅ You can claim your daily reward now! Use `p!daily` to claim.")
+        else:
+            hours, remainder = divmod(int(daily_cd), 3600)
+            minutes, seconds = divmod(remainder, 60)
+            if hours > 0:
+                await ctx.send(f"⏱️ Your daily reward will be available in **{hours}h {minutes}m {seconds}s**.")
+            else:
+                await ctx.send(f"⏱️ Your daily reward will be available in **{minutes}m {seconds}s**.")
+
     @bot.command(name="release", aliases=["r"])
     async def release_card(ctx: commands.Context, card_code: str) -> None:
         """Release one card, or all cards, in exchange for Pokédollars."""
@@ -1368,6 +1445,15 @@ def create_bot(
             
             if user.bot:
                 await ctx.send("You can't trade with bots!")
+                return
+            
+            # Check if user already has an active trade
+            active_trades = store.get_active_trades(ctx.author.id)
+            if active_trades:
+                await ctx.send(
+                    f"❌ You already have an active trade. "
+                    f"Use `p!t x` to cancel it first, or `p!t c` to confirm it."
+                )
                 return
             
             trade_id = store.create_trade(ctx.author.id, user.id)
