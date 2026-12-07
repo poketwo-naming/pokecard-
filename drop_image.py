@@ -65,10 +65,13 @@ def create_drop_image(cards: Sequence[Mapping[str, Any]]) -> BytesIO:
     images: list[Image.Image] = []
     for card in cards:
         image_url = card.get("image_url")
+        
+        # Use placeholder if no image URL is available
         if not image_url:
-            raise ValueError(f"Card {card.get('name')!r} has no image URL")
-
-        image = _fetch_card_image(image_url)
+            image = _create_placeholder_image()
+        else:
+            image = _fetch_card_image(image_url)
+        
         images.append(image)
 
     width = PADDING * 2 + CARD_SIZE[0] * len(images) + GAP * (len(images) - 1)
