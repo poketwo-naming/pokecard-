@@ -104,7 +104,75 @@ class DropCommandTests(unittest.TestCase):
             sets = load_drop_data(Path(file.name))
 
         self.assertEqual(len(sets[0]["cards"]), 1)
-        self.assertEqual(sets[0]["cards"][0]["id"], "sv1-1")
+        self.assertTrue(sets[0]["cards"][0]["id"].startswith("card-"))
+        self.assertEqual(sets[0]["cards"][0]["legacy_id"], "sv1-1")
+
+    def test_load_drop_data_disambiguates_reused_source_ids(self):
+        data = {
+            "sets": [
+                {
+                    "name": "Set A",
+                    "cards": [{
+                        "id": "csv-shared-1/100",
+                        "name": "Bulbasaur",
+                        "number": "1/100",
+                        "image_url": "https://cards.example/bulbasaur.png",
+                    }],
+                },
+                {
+                    "name": "Set B",
+                    "cards": [{
+                        "id": "csv-shared-1/100",
+                        "name": "Sprigatito",
+                        "number": "1/100",
+                        "image_url": "https://cards.example/sprigatito.png",
+                    }],
+                },
+            ]
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as file:
+            json.dump(data, file)
+            file.flush()
+            sets = load_drop_data(Path(file.name))
+
+        first = sets[0]["cards"][0]
+        second = sets[1]["cards"][0]
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["legacy_id"], "csv-shared-1/100")
+        self.assertEqual(second["legacy_id"], "csv-shared-1/100")
+        self.assertEqual(first["set_name"], "Set A")
+        self.assertEqual(second["set_name"], "Set B")
+
+    def test_load_drop_data_gives_same_named_card_variants_distinct_ids(self):
+        data = {
+            "sets": [{
+                "name": "Test Set",
+                "cards": [
+                    {
+                        "id": "official-1",
+                        "name": "Moltres",
+                        "number": "12",
+                        "image_url": "https://cards.example/moltres-12.png",
+                    },
+                    {
+                        "id": "official-2",
+                        "name": "Moltres",
+                        "number": "27",
+                        "image_url": "https://cards.example/moltres-27.png",
+                    },
+                ],
+            }]
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json") as file:
+            json.dump(data, file)
+            file.flush()
+            loaded = load_drop_data(Path(file.name))[0]["cards"]
+
+        self.assertNotEqual(loaded[0]["id"], loaded[1]["id"])
+        self.assertEqual(
+            [card["number"] for card in loaded],
+            ["12", "27"],
+        )
 
     def test_drop_alias_points_to_drop_command(self):
         cards = [
@@ -125,6 +193,7 @@ class DropCommandTests(unittest.TestCase):
                 {
                     "name": "Pikachu",
                     "set_name": "Perfect Order",
+                    "number": "104/495",
                     "rarity": "Rare Holo",
                     "print_number": 41,
                     "card_code": "ABC123",
@@ -136,6 +205,7 @@ class DropCommandTests(unittest.TestCase):
         )
 
         self.assertIn("Pikachu", embed.description)
+        self.assertIn("#104/495", embed.description)
         self.assertIn("Perfect Order", embed.description)
         self.assertIn("Rare", embed.description)
         self.assertIn("Print #41", embed.description)
@@ -1083,14 +1153,14 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await bot.close()
 
-    async def test_drop_pings_dropper_and_opted_in_wishlisters(self):
+    async def test_drop_pings_dropper_and_wishlisters_who_have_not_opted_out(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
         with tempfile.TemporaryDirectory() as directory:
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
             store.initialize()
             store.add_wishlist_card(2, cards[0])
             store.add_wishlist_card(3, cards[0])
-            store.toggle_wishlist_notifications(2)
+            store.toggle_wishlist_notifications(3)
             bot = create_bot([{"name": "Test", "cards": cards}], store)
             ctx = Mock()
             ctx.author.id = 1

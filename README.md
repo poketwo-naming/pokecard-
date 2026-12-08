@@ -86,7 +86,9 @@ to view page two. Filter it with `p!dex --n <card name>`,
 `ordered alphabetic` to change the sort order (for example,
 `p!dex --p Pikachu ordered rarity`). The inventory is a Discord embed; each
 row shows a card symbol, card name, set name, global print number for that
-exact card, and its unique copy code.
+exact card, and its unique copy code. Print numbers count currently existing
+copies; releasing a copy closes gaps so the remaining copies remain numbered
+consecutively.
 The number after `♡` is how many users have that exact card on their wishlists,
 not the number of copies owned.
 Use `p!wishlist add <Pokémon name>` (or `p!wl add`) to add a wishlist card.
@@ -129,8 +131,9 @@ Wishlists are saved in the same SQLite database as inventories:
 - `p!wishlist` shows your cards; each user can have up to 15 different cards.
 - `p!wishlist remove pikachu` removes a matching card. If more than one card
   has that exact name, select the one to remove.
-- `p!wishlist set` toggles wishlist drop notifications on or off; they are off
-  by default. When an opted-in user's wishlisted card drops, they are mentioned
+- `p!wishlist set` toggles wishlist drop notifications on or off. Notifications
+  are on by default for wishlists created now and existing wishlists without a
+  saved preference; an explicit opt-out remains saved. When an opted-in user's wishlisted card drops, they are mentioned
   above the drop image. The person who requested the drop is always mentioned.
 
 Each wishlister reduces a card's selection weight to `1 / (1 + wishlist count)`

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -52,13 +53,16 @@ def create_inventory_embed(
     order: str = "time",
 ) -> discord.Embed:
     if cards:
-        description = "\n".join(
-            f"🃏 **{card['name']}** · {card['set_name']} · "
-            f"{drop_rarity(card).replace('_', ' ').title()} · "
-            f"Print #{card['print_number']} · `{card['card_code']}` · "
-            f"♡ {card.get('wishlist_count', 0)}"
-            for card in cards
-        )
+        lines = []
+        for card in cards:
+            number = f" #{card['number']}" if card.get("number") else ""
+            lines.append(
+                f"🃏 **{card['name']}**{number} · {card['set_name']} · "
+                f"{drop_rarity(card).replace('_', ' ').title()} · "
+                f"Print #{card['print_number']} · `{card['card_code']}` · "
+                f"♡ {card.get('wishlist_count', 0)}"
+            )
+        description = "\n".join(lines)
     else:
         description = "Your Pokédex is empty. Claim a card from a `p!drop`."
 
@@ -778,6 +782,26 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
     if not isinstance(sets, list) or not sets:
         raise ValueError(f"{path} must contain a non-empty 'sets' list")
 
+    for card_set in sets:
+        if not isinstance(card_set, dict) or not isinstance(card_set.get("cards"), list):
+            continue
+        for card in card_set["cards"]:
+            if not isinstance(card, dict) or card.get("id") is None:
+                continue
+            legacy_id = str(card["id"])
+            identity = json.dumps(
+                [
+                    str(card_set.get("name") or ""),
+                    str(card.get("name") or ""),
+                    str(card.get("number") or ""),
+                    str(card.get("image_url") or ""),
+                ],
+                ensure_ascii=True,
+                separators=(",", ":"),
+            )
+            card["legacy_id"] = legacy_id
+            card["id"] = f"card-{hashlib.sha256(identity.encode()).hexdigest()[:20]}"
+
     filtered_sets = []
     for card_set in sets:
         cards = card_set.get("cards")
@@ -807,9 +831,9 @@ def load_drop_data(path: Path = DATA_PATH) -> list[dict[str, Any]]:
             )
             current = unique_cards.get(identity)
             if current is None or (
-                str(card.get("id") or "").startswith("csv-")
+                str(card.get("legacy_id", card.get("id")) or "").startswith("csv-")
                 is False
-                and str(current.get("id") or "").startswith("csv-")
+                and str(current.get("legacy_id", current.get("id")) or "").startswith("csv-")
             ):
                 unique_cards[identity] = card
         cards = list(unique_cards.values())
@@ -1055,8 +1079,9 @@ def create_bot(
         if detail["has_sleeve"]:
             freshness_display += " ✨ (Slay)"
 
+        number = f" #{detail['number']}" if detail.get("number") else ""
         embed = discord.Embed(
-            title=f"{detail['name']} · {detail['set_name']}",
+            title=f"{detail['name']}{number} · {detail['set_name']}",
             color=discord.Color.blue(),
         )
         if detail["image_url"]:
@@ -2294,6 +2319,9 @@ def main() -> None:
     sets = load_drop_data()
     store = InventoryStore(INVENTORY_DB_PATH)
     store.initialize()
+    store.reconcile_catalog_card_ids(
+        card for card_set in sets for card in card_set["cards"]
+    )
     create_bot(sets, store).run(token)
 
 

@@ -149,6 +149,40 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual({card["set_name"] for card in inventory}, {"Perfect Order"})
         self.assertEqual(inventory[0]["print_number"], 1)
 
+    def test_same_named_card_variants_have_independent_prints(self):
+        first_variant = {
+            **cards()[0],
+            "id": "card-moltres-12",
+            "name": "Moltres",
+            "number": "12",
+            "image_url": "https://cards.example/moltres-12.png",
+        }
+        second_variant = {
+            **cards()[1],
+            "id": "card-moltres-27",
+            "name": "Moltres",
+            "number": "27",
+            "image_url": "https://cards.example/moltres-27.png",
+        }
+        for index, variant in enumerate((first_variant, second_variant)):
+            drop_id = self.store.create_drop(
+                1, [variant, variant, variant], expires_at=100, dropper_id=999
+            )
+            claimed = self.store.claim_card(
+                drop_id, 0, owner_id=42, now=10 + index, cooldown_seconds=0
+            )
+            self.assertEqual(claimed["print_number"], 1)
+
+        _, inventory = self.store.inventory_page(42, 1)
+        self.assertEqual(
+            {card["print_number"] for card in inventory},
+            {1},
+        )
+        self.assertEqual(
+            {card["number"] for card in inventory},
+            {"12", "27"},
+        )
+
     def test_a_drop_card_can_only_be_claimed_once(self):
         drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         self.store.claim_card(drop_id, 0, owner_id=42, now=10)
@@ -358,12 +392,68 @@ class InventoryStoreTests(unittest.TestCase):
         for owner in (42, 43):
             for card in cards()[:2]:
                 self.store.add_wishlist_card(owner, card)
-        self.assertEqual(self.store.wishlist_notification_users(["card-0"]), [])
+        self.assertEqual(
+            self.store.wishlist_notification_users(["card-0"]), [42, 43]
+        )
+        self.assertFalse(self.store.toggle_wishlist_notifications(42))
+        self.assertEqual(
+            self.store.wishlist_notification_users(["card-0"]), [43]
+        )
         self.assertTrue(self.store.toggle_wishlist_notifications(42))
         restarted = InventoryStore(self.store.path)
-        self.assertEqual(restarted.wishlist_notification_users(["card-0", "card-1"]), [42])
+        self.assertEqual(
+            restarted.wishlist_notification_users(["card-0", "card-1"]),
+            [42, 43],
+        )
         self.assertFalse(restarted.toggle_wishlist_notifications(42))
-        self.assertEqual(restarted.wishlist_notification_users(["card-0"]), [])
+        self.assertEqual(
+            restarted.wishlist_notification_users(["card-0"]), [43]
+        )
+
+    def test_catalog_reconciliation_separates_reused_card_ids(self):
+        legacy_id = "csv-shared-1/100"
+        first_card = {
+            **cards()[0],
+            "id": legacy_id,
+            "name": "Bulbasaur",
+            "set_name": "Set A",
+            "image_url": "https://cards.example/bulbasaur.png",
+        }
+        second_card = {
+            **cards()[1],
+            "id": legacy_id,
+            "name": "Sprigatito",
+            "set_name": "Set B",
+            "image_url": "https://cards.example/sprigatito.png",
+        }
+        for index, card in enumerate((first_card, second_card)):
+            drop = self.store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=999
+            )
+            self.store.claim_card(
+                drop, 0, owner_id=40 + index, now=10, cooldown_seconds=0
+            )
+        self.store.add_wishlist_card(99, first_card)
+
+        first_id = "card-bulbasaur"
+        second_id = "card-sprigatito"
+        self.store.reconcile_catalog_card_ids([
+            {**first_card, "id": first_id, "legacy_id": legacy_id},
+            {**second_card, "id": second_id, "legacy_id": legacy_id},
+        ])
+
+        self.assertEqual(
+            self.store.wishlist_notification_users([first_id]), [99]
+        )
+        self.assertEqual(
+            self.store.wishlist_notification_users([second_id]), []
+        )
+        _, first_inventory = self.store.inventory_page(40, 1)
+        _, second_inventory = self.store.inventory_page(41, 1)
+        self.assertEqual(first_inventory[0]["card_id"], first_id)
+        self.assertEqual(first_inventory[0]["print_number"], 1)
+        self.assertEqual(second_inventory[0]["card_id"], second_id)
+        self.assertEqual(second_inventory[0]["print_number"], 1)
 
     def test_inventory_shows_global_wishlist_count_for_card_id(self):
         drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
@@ -517,6 +607,62 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(len(result["cards"]), 1)
         self.assertEqual(self.store.inventory_page(42, 1)[0], 0)
         self.assertEqual(self.store.get_user_items(42)["pokedollars"], 10)
+
+    def test_releasing_copies_keeps_print_numbers_dense(self):
+        claimed = []
+        for index in range(3):
+            drop_id = self.store.create_drop(
+                1, cards(), expires_at=100, dropper_id=999
+            )
+            claimed.append(
+                self.store.claim_card(
+                    drop_id, 0, owner_id=index + 40, now=index + 10,
+                    cooldown_seconds=0,
+                )
+            )
+
+        self.store.release_cards(40, claimed[0]["card_code"], now=20)
+        _, owner_41_cards = self.store.inventory_page(41, 1)
+        _, owner_42_cards = self.store.inventory_page(42, 1)
+
+        self.assertEqual(owner_41_cards[0]["print_number"], 1)
+        self.assertEqual(owner_42_cards[0]["print_number"], 2)
+
+        next_drop = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        next_copy = self.store.claim_card(
+            next_drop, 0, owner_id=43, now=30, cooldown_seconds=0
+        )
+        self.assertEqual(next_copy["print_number"], 3)
+
+    def test_initialize_repairs_inflated_print_counters_and_numbers(self):
+        first_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
+        card = self.store.claim_card(
+            first_drop, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        with sqlite3.connect(self.store.path) as connection:
+            connection.execute(
+                "UPDATE inventory SET print_number = 8 WHERE card_code = ?",
+                (card["card_code"],),
+            )
+            connection.execute(
+                "UPDATE card_prints SET print_count = 8 WHERE card_id = ?",
+                (card["id"],),
+            )
+
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        next_drop = restarted.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        next_card = restarted.claim_card(
+            next_drop, 0, owner_id=43, now=20, cooldown_seconds=0
+        )
+
+        self.assertEqual(next_card["print_number"], 2)
+        _, owner_42_cards = restarted.inventory_page(42, 1)
+        self.assertEqual(owner_42_cards[0]["print_number"], 1)
 
     def test_release_all_releases_every_card_and_updates_active_trades(self):
         drop_id = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)

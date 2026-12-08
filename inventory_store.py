@@ -5,7 +5,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from drop_logic import RARITY_WEIGHTS, drop_rarity, release_pokedollars
 
@@ -67,6 +67,52 @@ class InventoryStore:
     def __init__(self, path: Path):
         self.path = path
 
+    @staticmethod
+    def _sync_active_print_numbers(
+        connection: sqlite3.Connection, card_ids: set[str] | None = None
+    ) -> None:
+        condition = ""
+        parameters: tuple[str, ...] = ()
+        if card_ids is not None:
+            if not card_ids:
+                return
+            placeholders = ",".join("?" for _ in card_ids)
+            condition = f" WHERE card_id IN ({placeholders})"
+            parameters = tuple(card_ids)
+
+        rows = connection.execute(
+            f"""
+            SELECT card_code, card_id
+            FROM inventory
+            {condition}
+            ORDER BY card_id, claimed_at, rowid
+            """,
+            parameters,
+        ).fetchall()
+        next_prints: dict[str, int] = {}
+        for row in rows:
+            print_number = next_prints.get(row["card_id"], 0) + 1
+            next_prints[row["card_id"]] = print_number
+            connection.execute(
+                "UPDATE inventory SET print_number = ? WHERE card_code = ?",
+                (print_number, row["card_code"]),
+            )
+
+        if card_ids is None:
+            connection.execute("DELETE FROM card_prints")
+            affected_counts = next_prints
+        else:
+            connection.executemany(
+                "DELETE FROM card_prints WHERE card_id = ?",
+                ((card_id,) for card_id in card_ids),
+            )
+            affected_counts = next_prints
+
+        connection.executemany(
+            "INSERT INTO card_prints(card_id, print_count) VALUES (?, ?)",
+            affected_counts.items(),
+        )
+
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
@@ -101,6 +147,7 @@ class InventoryStore:
                     card_id TEXT NOT NULL,
                     name TEXT NOT NULL,
                     set_name TEXT NOT NULL,
+                    number TEXT,
                     image_url TEXT,
                     rarity TEXT,
                     print_number INTEGER NOT NULL DEFAULT 1,
@@ -232,26 +279,8 @@ class InventoryStore:
                 connection.execute(
                     "ALTER TABLE inventory ADD COLUMN print_number INTEGER NOT NULL DEFAULT 1"
                 )
-                previous_prints: dict[str, int] = {}
-                rows = connection.execute(
-                    """
-                    SELECT rowid, card_code, card_id
-                    FROM inventory
-                    ORDER BY claimed_at, rowid
-                    """
-                ).fetchall()
-                for row in rows:
-                    print_number = previous_prints.get(row["card_id"], 0) + 1
-                    previous_prints[row["card_id"]] = print_number
-                    connection.execute(
-                        "UPDATE inventory SET print_number = ? WHERE card_code = ?",
-                        (print_number, row["card_code"]),
-                    )
-                for card_id, print_count in previous_prints.items():
-                    connection.execute(
-                        "INSERT INTO card_prints(card_id, print_count) VALUES (?, ?)",
-                        (card_id, print_count),
-                    )
+            if "number" not in inventory_columns:
+                connection.execute("ALTER TABLE inventory ADD COLUMN number TEXT")
             
             # Migration: Add preserved_freshness column to card_sleeves if it doesn't exist
             card_sleeves_columns = {
@@ -293,15 +322,13 @@ class InventoryStore:
                     "ALTER TABLE user_items ADD COLUMN golden_bottle_caps INTEGER NOT NULL DEFAULT 0"
                 )
 
+            self._sync_active_print_numbers(connection)
             connection.execute(
                 """
-                INSERT INTO card_prints(card_id, print_count)
-                SELECT card_id, MAX(print_number)
-                FROM inventory
+                INSERT INTO wishlist_settings(owner_id, notifications)
+                SELECT DISTINCT owner_id, 1 FROM wishlist
                 WHERE 1
-                GROUP BY card_id
-                ON CONFLICT(card_id) DO UPDATE SET
-                    print_count = MAX(print_count, excluded.print_count)
+                ON CONFLICT(owner_id) DO NOTHING
                 """
             )
 
@@ -313,6 +340,90 @@ class InventoryStore:
                    ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id""",
                 (guild_id, channel_id),
             )
+
+    def reconcile_catalog_card_ids(
+        self, cards: Iterable[dict[str, Any]]
+    ) -> None:
+        aliases: dict[tuple[str, str, str, str], tuple[str, str]] = {}
+        for card in cards:
+            legacy_id = card.get("legacy_id")
+            if legacy_id is None or str(legacy_id) == str(card["id"]):
+                continue
+            key = (
+                str(legacy_id),
+                str(card.get("name") or "").casefold(),
+                str(card.get("set_name") or "").casefold(),
+                str(card.get("image_url") or "").casefold(),
+            )
+            aliases[key] = (str(card["id"]), str(card.get("number") or ""))
+        if not aliases:
+            return
+
+        with self._connection() as connection:
+            inventory_rows = connection.execute(
+                """
+                SELECT card_code, card_id, name, set_name, image_url
+                FROM inventory
+                """
+            ).fetchall()
+            for row in inventory_rows:
+                canonical = aliases.get((
+                    str(row["card_id"]),
+                    str(row["name"]).casefold(),
+                    str(row["set_name"]).casefold(),
+                    str(row["image_url"] or "").casefold(),
+                ))
+                if canonical is not None:
+                    canonical_id, number = canonical
+                    connection.execute(
+                        """
+                        UPDATE inventory SET card_id = ?, number = ?
+                        WHERE card_code = ?
+                        """,
+                        (canonical_id, number, row["card_code"]),
+                    )
+
+            wishlist_rows = connection.execute(
+                """
+                SELECT owner_id, card_id, name, set_name, image_url
+                FROM wishlist
+                """
+            ).fetchall()
+            for row in wishlist_rows:
+                canonical = aliases.get((
+                    str(row["card_id"]),
+                    str(row["name"]).casefold(),
+                    str(row["set_name"]).casefold(),
+                    str(row["image_url"] or "").casefold(),
+                ))
+                if canonical is None:
+                    continue
+                canonical_id, _ = canonical
+                target_exists = connection.execute(
+                    """
+                    SELECT 1 FROM wishlist
+                    WHERE owner_id = ? AND card_id = ?
+                    """,
+                    (row["owner_id"], canonical_id),
+                ).fetchone()
+                if target_exists:
+                    connection.execute(
+                        """
+                        DELETE FROM wishlist
+                        WHERE owner_id = ? AND card_id = ?
+                        """,
+                        (row["owner_id"], row["card_id"]),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        UPDATE wishlist SET card_id = ?
+                        WHERE owner_id = ? AND card_id = ?
+                        """,
+                        (canonical_id, row["owner_id"], row["card_id"]),
+                    )
+
+            self._sync_active_print_numbers(connection)
 
     def set_activity_drop_role(self, guild_id: int, role_id: int) -> bool:
         with self._connection() as connection:
@@ -605,10 +716,10 @@ class InventoryStore:
                 connection.execute(
                     """
                     INSERT INTO inventory(
-                        card_code, owner_id, card_id, name, set_name,
+                        card_code, owner_id, card_id, name, set_name, number,
                         image_url, rarity, print_number, claimed_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         card_code,
@@ -616,6 +727,7 @@ class InventoryStore:
                         str(card["id"]),
                         card["name"],
                         card["set_name"],
+                        card.get("number"),
                         card.get("image_url"),
                         card.get("rarity"),
                         print_number,
@@ -708,7 +820,7 @@ class InventoryStore:
             ).fetchone()[0]
             rows = connection.execute(
                 f"""
-                SELECT i.card_code, i.card_id, i.name, i.set_name, i.image_url,
+                SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
@@ -740,7 +852,7 @@ class InventoryStore:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT i.card_code, i.card_id, i.name, i.set_name, i.image_url,
+                SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
@@ -762,7 +874,7 @@ class InventoryStore:
             if card_code is None:
                 cards = connection.execute(
                     """
-                    SELECT card_code, name, set_name, rarity, claimed_at
+                    SELECT card_code, card_id, name, set_name, rarity, claimed_at
                     FROM inventory WHERE owner_id = ?
                     """,
                     (owner_id,),
@@ -770,7 +882,8 @@ class InventoryStore:
             else:
                 cards = connection.execute(
                     """
-                    SELECT card_code, name, set_name, rarity, claimed_at, owner_id
+                    SELECT card_code, card_id, name, set_name, rarity, claimed_at,
+                           owner_id
                     FROM inventory WHERE LOWER(card_code) = LOWER(?)
                     """,
                     (card_code,),
@@ -839,6 +952,9 @@ class InventoryStore:
                 connection.execute(
                     f"DELETE FROM inventory WHERE card_code IN ({placeholders})",
                     released_codes,
+                )
+                self._sync_active_print_numbers(
+                    connection, {row["card_id"] for row in cards}
                 )
                 removed_from_trades = 0
                 for trade in pending_trades:
@@ -916,7 +1032,7 @@ class InventoryStore:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name,
+                SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name, i.number,
                        i.image_url, i.print_number, i.claimed_at, cd.dropper_id,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count,
@@ -955,6 +1071,14 @@ class InventoryStore:
                 (owner_id, str(card["id"]), card["name"], card["set_name"],
                  card.get("image_url"), card.get("number")),
             )
+            connection.execute(
+                """
+                INSERT INTO wishlist_settings(owner_id, notifications)
+                VALUES (?, 1)
+                ON CONFLICT(owner_id) DO NOTHING
+                """,
+                (owner_id,),
+            )
 
     def remove_wishlist_card(self, owner_id: int, card_id: str) -> bool:
         with self._connection() as connection:
@@ -987,7 +1111,7 @@ class InventoryStore:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
-                INSERT INTO wishlist_settings(owner_id, notifications) VALUES (?, 1)
+                INSERT INTO wishlist_settings(owner_id, notifications) VALUES (?, 0)
                 ON CONFLICT(owner_id) DO UPDATE SET notifications = 1 - notifications
                 """,
                 (owner_id,),
@@ -1005,8 +1129,9 @@ class InventoryStore:
             rows = connection.execute(
                 f"""
                 SELECT DISTINCT w.owner_id FROM wishlist w
-                JOIN wishlist_settings s ON s.owner_id = w.owner_id
-                WHERE s.notifications = 1 AND w.card_id IN ({placeholders})
+                LEFT JOIN wishlist_settings s ON s.owner_id = w.owner_id
+                WHERE COALESCE(s.notifications, 1) = 1
+                  AND w.card_id IN ({placeholders})
                 ORDER BY w.owner_id
                 """,
                 card_ids,
