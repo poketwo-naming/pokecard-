@@ -26,6 +26,7 @@ from inventory_store import (
     InventoryStore,
     MARKET_PAGE_SIZE,
     MarketListingNotFoundError,
+    PAGE_SIZE,
     TradeExpiredError,
     TradeNotFoundError,
     WishlistDuplicateError,
@@ -1142,7 +1143,7 @@ def create_bot(
         total, cards = store.inventory_page(
             ctx.author.id, page, category, query, order
         )
-        total_pages = max(1, math.ceil(total / MARKET_PAGE_SIZE))
+        total_pages = max(1, math.ceil(total / PAGE_SIZE))
         if category and total == 0:
             await ctx.send("No cards in your Pokédex match that filter.")
             return
@@ -1159,6 +1160,29 @@ def create_bot(
         await ctx.send(
             embed=create_inventory_embed(cards, page, total_pages, total, order),
             view=view
+        )
+
+    @bot.command(name="search", aliases=["s"])
+    async def search(ctx: commands.Context, *, card_name: str = "") -> None:
+        """Search your Pokédex for exact card-name matches."""
+        query = card_name.strip()
+        if not query:
+            await ctx.send("Use `p!search <card name>`.")
+            return
+
+        total, cards = store.inventory_page(
+            ctx.author.id, 1, "n", query, "time"
+        )
+        if total == 0:
+            await ctx.send("No cards in your Pokédex match that search.")
+            return
+
+        total_pages = max(1, math.ceil(total / PAGE_SIZE))
+        await ctx.send(
+            embed=create_inventory_embed(cards, 1, total_pages, total, "time"),
+            view=InventoryPaginationView(
+                ctx.author.id, store, 1, total_pages, "n", query, "time"
+            ),
         )
 
     @bot.group(name="wishlist", aliases=["wl"], invoke_without_command=True)

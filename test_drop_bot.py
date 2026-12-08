@@ -187,6 +187,16 @@ class DropCommandTests(unittest.TestCase):
         drop = bot.get_command("drop")
         self.assertIs(bot.get_command("d"), drop)
 
+    def test_search_command_and_alias_are_registered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            bot = create_bot([{"name": "Test set", "cards": []}], store)
+
+        search = bot.get_command("search")
+        self.assertIsNotNone(search)
+        self.assertIs(bot.get_command("s"), search)
+
     def test_inventory_is_an_embed_with_card_details(self):
         embed = create_inventory_embed(
             [

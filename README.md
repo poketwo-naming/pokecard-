@@ -82,6 +82,8 @@ are saved to the local SQLite inventory with a unique code for each copy.
 `p!dex` displays the user's inventory, up to 20 cards per page; use `p!dex 2`
 to view page two. Filter it with `p!dex --n <card name>`,
 `p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. Add
+`p!search <card name>` (or `p!s <card name>`) as a shortcut for searching your
+Pokédex by card name. Add
 `ordered rarity`, `ordered time`, `ordered wishlist`, `ordered set`, or
 `ordered alphabetic` to change the sort order (for example,
 `p!dex --p Pikachu ordered rarity`). The inventory is a Discord embed; each
