@@ -2067,9 +2067,16 @@ def create_bot(
         
         trade = store.get_trade(user_trade_id)
         
-        # Check if both parties have accepted the trade
-        if not (trade.get("initiator_confirmed") and trade.get("responder_confirmed")):
-            await ctx.send("❌ Both players must accept the trade first. Use `p!t a` to accept.")
+        # Check if the other party has accepted the trade yet
+        # Initiator can't add until responder accepts; responder can't add until they accept
+        is_initiator = ctx.author.id == trade["initiator_id"]
+        
+        if is_initiator and not trade.get("responder_confirmed"):
+            await ctx.send("❌ The other player must accept the trade first. Use `p!t c` to accept.")
+            return
+        
+        if not is_initiator and not trade.get("initiator_confirmed"):
+            await ctx.send("❌ The other player must accept the trade first. Use `p!t c` to accept.")
             return
         
         # Handle "all" - add all cards from inventory
