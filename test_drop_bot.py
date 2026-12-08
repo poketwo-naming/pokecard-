@@ -273,6 +273,39 @@ class DropCommandTests(unittest.TestCase):
 
 
 class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_both_players_can_add_items_after_trade_acceptance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            store.set_user_items(123, pokedollars=100)
+            store.set_user_items(456, pokedollars=100)
+            trade_id = store.create_trade(123, 456)
+            store.accept_trade(trade_id, 456)
+            bot = create_bot(
+                [{"name": "Test", "cards": [{"id": "1", "name": "Card"}]}],
+                store,
+            )
+            bot.fetch_user = AsyncMock(
+                side_effect=lambda user_id: SimpleNamespace(
+                    id=user_id, name=f"User {user_id}"
+                )
+            )
+
+            try:
+                for user_id, amount in ((123, "10pd"), (456, "20pd")):
+                    ctx = Mock()
+                    ctx.author.id = user_id
+                    ctx.send = AsyncMock()
+                    await bot.get_command("ta").callback(ctx, amount)
+
+                trade = store.get_trade(trade_id)
+                self.assertEqual(trade["initiator_pokedollars"], 10)
+                self.assertEqual(trade["responder_pokedollars"], 20)
+                self.assertFalse(trade["initiator_confirmed"])
+                self.assertFalse(trade["responder_confirmed"])
+            finally:
+                await bot.close()
+
     async def test_commands_lists_visible_subcommands_with_pagination(self):
         bot = create_bot([{"name": "Test", "cards": [{"name": "Card"}]}], Mock())
         ctx = Mock()
