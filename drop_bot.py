@@ -2067,6 +2067,11 @@ def create_bot(
         
         trade = store.get_trade(user_trade_id)
         
+        # Check if both parties have accepted the trade
+        if not (trade.get("initiator_confirmed") and trade.get("responder_confirmed")):
+            await ctx.send("❌ Both players must accept the trade first. Use `p!t a` to accept.")
+            return
+        
         # Handle "all" - add all cards from inventory
         if len(items) == 1 and items[0].lower() == "all":
             user_cards = store.get_all_user_cards(ctx.author.id)
