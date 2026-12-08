@@ -88,7 +88,7 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
     is_alternate_full_art = bool(
         re.search(
             r"(?:alternate[-_ /]?art|alt[-_ /]?art|character[-_ /]?rare|"
-            r"full[-_ /]?art|special[-_ /]?illustration)",
+            r"special[-_ /]?illustration)",
             f"{rarity} {image_url}",
         )
     )
@@ -100,9 +100,16 @@ def drop_rarity(card: Mapping[str, Any]) -> str:
         return "gold"
     if "illustration rare" in rarity or "rare secret" in rarity:
         return "full_art_rare"
+    
+    # Alt Art should be checked before rainbow to avoid misclassification
+    if is_alternate_full_art:
+        if re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity + " " + name):
+            return "full_art_special"
+        return "full_art_rare"
+    
     if "rainbow" in rarity:
         return "rainbow"
-    if "full art" in rarity or is_alternate_full_art:
+    if "full art" in rarity:
         if re.search(r"\b(?:ex|gx|lv\.?x|vmax|vstar|v)\b", rarity + " " + name):
             return "full_art_special"
         return "full_art_rare"
