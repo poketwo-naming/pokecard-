@@ -59,6 +59,7 @@ GRADING_RANGES = {
 }
 GRADER_NEUTRAL_PATH = Path(__file__).with_name("assets") / "grader_neutral.png"
 GRADER_EXAMINING_PATH = Path(__file__).with_name("assets") / "grader_examining.png"
+GRADER_COMPLETE_PATH = Path(__file__).with_name("assets") / "grader_complete.png"
 logger = logging.getLogger(__name__)
 
 
@@ -1199,6 +1200,9 @@ def create_bot(
         if grader_message is not None:
             await grader_message.edit(
                 content="Here is your card.",
+                attachments=[
+                    discord.File(GRADER_COMPLETE_PATH, filename="grader.png")
+                ],
                 embeds=[portrait, details],
             )
 
@@ -1364,11 +1368,24 @@ def create_bot(
             freshness_display += " ✨ (Slay)"
 
         number = f" #{detail['number']}" if detail.get("number") else ""
+        graded = detail.get("grade") is not None
         embed = discord.Embed(
-            title=f"{detail['name']}{number} · {detail['set_name']}",
+            title=(
+                f"{detail['name']}{number} · {detail['set_name']}"
+                + (f" · Graded {detail['grade']}/10" if graded else "")
+            ),
             color=discord.Color.blue(),
         )
-        if detail["image_url"]:
+        if graded:
+            try:
+                graded_image = await asyncio.to_thread(
+                    create_graded_card_image, detail
+                )
+            except (OSError, ValueError, requests.RequestException) as error:
+                await ctx.send(f"Couldn't render the graded card image: {error}")
+                return
+            embed.set_image(url="attachment://graded-card.png")
+        elif detail["image_url"]:
             embed.set_image(url=detail["image_url"])
         
         owner = bot.get_user(detail["owner_id"])
@@ -1387,8 +1404,28 @@ def create_bot(
         embed.add_field(name="Dropped by", value=dropper_mention, inline=True)
         embed.add_field(name="Wishlist Count", value=detail["wishlist_count"], inline=True)
         embed.add_field(name="Card Code", value=f"`{card_code}`", inline=False)
+        if graded:
+            embed.add_field(
+                name="Grading",
+                value=(
+                    f"**Graded · {detail['grade']}/10**\n"
+                    f"{detail['grade_label']}"
+                ),
+                inline=True,
+            )
+            embed.add_field(
+                name="Certification",
+                value=f"`{detail['certification_code']}`",
+                inline=True,
+            )
 
-        await ctx.send(embed=embed)
+        if graded:
+            await ctx.send(
+                file=discord.File(graded_image, filename="graded-card.png"),
+                embed=embed,
+            )
+        else:
+            await ctx.send(embed=embed)
 
     @bot.command(name="dex")
     async def dex(ctx: commands.Context, *, arguments: str = "") -> None:

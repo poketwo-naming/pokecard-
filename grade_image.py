@@ -1,6 +1,5 @@
 from collections.abc import Mapping
 from io import BytesIO
-from pathlib import Path
 import textwrap
 from typing import Any
 
@@ -10,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 760
 HEIGHT = 1080
-CARD_SIZE = (630, 780)
+CARD_SIZE = (590, 680)
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
@@ -41,8 +40,12 @@ def _fetch_card(image_url: str) -> Image.Image:
         raise ValueError("The card image is too large to grade.")
     with Image.open(BytesIO(response.content)) as source:
         card = source.convert("RGB")
-        card.thumbnail(CARD_SIZE, Image.Resampling.LANCZOS)
-        return card
+        scale = min(CARD_SIZE[0] / card.width, CARD_SIZE[1] / card.height)
+        size = (
+            max(1, round(card.width * scale)),
+            max(1, round(card.height * scale)),
+        )
+        return card.resize(size, Image.Resampling.LANCZOS)
 
 
 def create_graded_card_image(card: Mapping[str, Any]) -> BytesIO:
@@ -90,7 +93,7 @@ def create_graded_card_image(card: Mapping[str, Any]) -> BytesIO:
     )
 
     x = (WIDTH - artwork.width) // 2
-    y = 286 + (CARD_SIZE[1] - artwork.height) // 2
+    y = 276 + (CARD_SIZE[1] - artwork.height) // 2
     card_box = (x - 12, y - 12, x + artwork.width + 12, y + artwork.height + 12)
     draw.rounded_rectangle(card_box, radius=12, fill=(22, 22, 24, 255))
     draw.rounded_rectangle(card_box, radius=12, outline=(145, 145, 150, 255), width=3)
@@ -102,12 +105,13 @@ def create_graded_card_image(card: Mapping[str, Any]) -> BytesIO:
         f"Rarity: {card.get('rarity') or 'Unknown'}",
         f"Card Code: {card['card_code']}",
     ]
-    y = 995
+    y = 976
+    metadata_font = _font(15, bold=True)
     for line in meta_lines:
         wrapped = textwrap.wrap(line, width=68) or [line]
         for part in wrapped[:1]:
-            draw.text((74, y), part, font=small, fill=(235, 235, 235))
-            y += 20
+            draw.text((74, y), part, font=metadata_font, fill=(235, 235, 235))
+            y += 18
 
     output = BytesIO()
     canvas.save(output, format="PNG", optimize=True)

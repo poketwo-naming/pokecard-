@@ -692,6 +692,12 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(store.get_user_items(42)["pokedollars"], 250)
                     graded = store.card_detail(card["card_code"])
                     self.assertEqual((graded["grade"], graded["grade_label"]), (10, "Gem Mint"))
+                    completed_edit = grader_message.edit.await_args_list[-1]
+                    self.assertIn("Here is your card", completed_edit.kwargs["content"])
+                    self.assertEqual(
+                        completed_edit.kwargs["attachments"][0].filename,
+                        "grader.png",
+                    )
                     final_call = ctx.send.await_args_list[-1]
                     self.assertEqual(
                         final_call.kwargs["embed"].title,
@@ -700,6 +706,47 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(
                         "Certification",
                         [field.name for field in final_call.kwargs["embed"].fields],
+                    )
+                finally:
+                    await bot.close()
+
+    async def test_view_graded_card_uses_slab_and_grade_details(self):
+        cards = [{
+                "id": "card-1",
+                "name": "Miraidon",
+                "set_name": "Scarlet & Violet",
+                "image_url": "https://cards/miraidon.png",
+                "rarity": "Rare",
+        }] * 3
+        with tempfile.TemporaryDirectory() as directory:
+                store = InventoryStore(Path(directory) / "inventory.sqlite3")
+                store.initialize()
+                drop_id = store.create_drop(1, cards, expires_at=100, dropper_id=1)
+                card = store.claim_card(
+                    drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+                )
+                store.set_user_items(42, pokedollars=750)
+                store.grade_card(
+                    42, card["card_code"], 10, "Gem Mint", "CERT123", "pd", now=20
+                )
+                bot = create_bot([{"name": "Test", "cards": cards}], store)
+                ctx = Mock()
+                ctx.send = AsyncMock()
+                try:
+                    with patch(
+                        "drop_bot.create_graded_card_image",
+                        return_value=BytesIO(b"graded"),
+                    ):
+                        await bot.get_command("v").callback(ctx, card["card_code"])
+
+                    call = ctx.send.await_args
+                    self.assertIn("Graded 10/10", call.kwargs["embed"].title)
+                    fields = {field.name: field.value for field in call.kwargs["embed"].fields}
+                    self.assertIn("Graded · 10/10", fields["Grading"])
+                    self.assertEqual(fields["Certification"], "`CERT123`")
+                    self.assertEqual(
+                        call.kwargs["file"].filename,
+                        "graded-card.png",
                     )
                 finally:
                     await bot.close()
