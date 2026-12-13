@@ -1267,22 +1267,30 @@ def create_bot(
         session = grade_sessions.get(key)
         if session is None:
             return
-        if session["state"] != "awaiting_card":
-            if session["state"] == "awaiting_payment":
-                await ctx.send("Choose a payment method first.")
-            else:
-                await ctx.send("Please wait until the grader asks for your card.")
-            return
 
         detail = store.card_detail(card_code)
         if detail is None or detail["owner_id"] != ctx.author.id:
             await ctx.send("Card not found in your Pokédex.")
             return
         if detail.get("grade") is not None:
+            session["state"] = "bribing"
+            grader_message = session["message"]
             if detail["grade"] >= 10:
-                await ctx.send(
-                    "What am I supposed to do with this? It's already a perfect 10."
-                )
+                if grader_message is not None:
+                    portrait, details = grade_embed(
+                        "What am I supposed to do with this? "
+                        "It's already a perfect 10."
+                    )
+                    await grader_message.edit(
+                        content="What am I supposed to do with this?",
+                        attachments=[
+                            discord.File(
+                                GRADER_COMPLETE_PATH, filename="grader.png"
+                            )
+                        ],
+                        embeds=[portrait, details],
+                        view=None,
+                    )
                 return
 
             async def bribe_card(
@@ -1295,14 +1303,17 @@ def create_bot(
                             f"You need {amount} PD but only have "
                             f"{items['pokedollars']} PD."
                         )
+                    portrait, details = grade_embed(
+                        "The bribe is under consideration."
+                    )
                     await interaction.response.edit_message(
                         content="Hmmm... let me think.",
                         attachments=[
                             discord.File(
-                                GRADER_NEUTRAL_PATH, filename="grader.png"
+                                GRADER_EXAMINING_PATH, filename="grader.png"
                             )
                         ],
-                        embeds=[],
+                        embeds=[portrait, details],
                         view=None,
                     )
                 except (InsufficientItemsError, ValueError) as error:
@@ -1370,22 +1381,43 @@ def create_bot(
                     inline=False,
                 )
                 if interaction.message is not None:
+                    portrait, details = grade_embed(description)
                     await interaction.message.edit(
                         content="Here is your card.",
                         attachments=[
                             discord.File(
+                                GRADER_COMPLETE_PATH, filename="grader.png"
+                            ),
+                            discord.File(
                                 graded_image, filename="graded-card.png"
                             )
                         ],
-                        embeds=[embed],
+                        embeds=[portrait, details, embed],
                         view=None,
                     )
+                session["state"] = "complete"
 
-            await ctx.send(
-                "What am I supposed to do with this?",
-                file=discord.File(GRADER_COMPLETE_PATH, filename="grader.png"),
-                view=GradeBribeView(ctx.author.id, bribe_card),
-            )
+            if grader_message is not None:
+                portrait, details = grade_embed(
+                    "This card is already graded. If you want a better result, "
+                    "you can try bribing me."
+                )
+                await grader_message.edit(
+                    content="What am I supposed to do with this?",
+                    attachments=[
+                        discord.File(
+                            GRADER_COMPLETE_PATH, filename="grader.png"
+                        )
+                    ],
+                    embeds=[portrait, details],
+                    view=GradeBribeView(ctx.author.id, bribe_card),
+                )
+            return
+        if session["state"] != "awaiting_card":
+            if session["state"] in {"welcome", "awaiting_payment"}:
+                await ctx.send("Choose a payment method first.")
+            else:
+                await ctx.send("Please wait until the grader asks for your card.")
             return
         if not detail["has_sleeve"]:
             await ctx.send(

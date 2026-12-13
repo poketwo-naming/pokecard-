@@ -889,20 +889,17 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             try:
                 with patch("drop_bot.asyncio.sleep", new_callable=AsyncMock):
                     await bot.get_command("grade").callback(ctx)
-                    payment_view = grader_message.edit.await_args.kwargs["view"]
-                    payment = Mock()
-                    payment.user.id = 42
-                    payment.response.edit_message = AsyncMock()
-                    await payment_view.pay_pd.callback(payment)
 
                 await bot.get_command("add").callback(
                     ctx, card["card_code"]
                 )
-                call = ctx.send.await_args
-                self.assertIn(
-                    "What am I supposed to do with this?", call.args
+                self.assertEqual(
+                    grader_message.edit.await_args.kwargs["content"],
+                    "What am I supposed to do with this?",
                 )
-                self.assertEqual(call.kwargs["view"].children[0].label, "Bribe")
+                bribe_view = grader_message.edit.await_args.kwargs["view"]
+                self.assertEqual(bribe_view.children[0].label, "Bribe")
+                self.assertEqual(len(ctx.send.await_args_list), 1)
 
                 bribe = Mock()
                 bribe.response.edit_message = AsyncMock()
@@ -912,12 +909,22 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                          "drop_bot.create_graded_card_image",
                          return_value=BytesIO(b"graded"),
                      ):
-                    await call.kwargs["view"].on_bribe(bribe, 74)
+                    await bribe_view.on_bribe(bribe, 74)
 
                 bribe.response.edit_message.assert_awaited_once()
                 self.assertEqual(
                     bribe.response.edit_message.await_args.kwargs["content"],
                     "Hmmm... let me think.",
+                )
+                self.assertEqual(
+                    bribe.response.edit_message.await_args.kwargs[
+                        "attachments"
+                    ][0].filename,
+                    "grader.png",
+                )
+                self.assertEqual(
+                    len(bribe.response.edit_message.await_args.kwargs["embeds"]),
+                    2,
                 )
                 self.assertEqual(
                     store.card_detail(card["card_code"])["grade"], 6
@@ -928,7 +935,16 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 bribe.message.edit.assert_awaited_once()
                 self.assertIn(
                     "dropped to **6/10**",
-                    bribe.message.edit.await_args.kwargs["embeds"][0].description,
+                    bribe.message.edit.await_args.kwargs["embeds"][2].description,
+                )
+                self.assertEqual(
+                    [
+                        file.filename
+                        for file in bribe.message.edit.await_args.kwargs[
+                            "attachments"
+                        ]
+                    ],
+                    ["grader.png", "graded-card.png"],
                 )
             finally:
                 await bot.close()
