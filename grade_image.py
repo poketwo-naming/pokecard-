@@ -8,8 +8,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 WIDTH = 760
-HEIGHT = 1080
-CARD_SIZE = (590, 680)
+HEIGHT = 1160
+CARD_SIZE = (650, 780)
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
@@ -93,7 +93,7 @@ def create_graded_card_image(card: Mapping[str, Any]) -> BytesIO:
     )
 
     x = (WIDTH - artwork.width) // 2
-    y = 276 + (CARD_SIZE[1] - artwork.height) // 2
+    y = 270 + (CARD_SIZE[1] - artwork.height) // 2
     card_box = (x - 12, y - 12, x + artwork.width + 12, y + artwork.height + 12)
     draw.rounded_rectangle(card_box, radius=12, fill=(22, 22, 24, 255))
     draw.rounded_rectangle(card_box, radius=12, outline=(145, 145, 150, 255), width=3)
@@ -105,7 +105,7 @@ def create_graded_card_image(card: Mapping[str, Any]) -> BytesIO:
         f"Rarity: {card.get('rarity') or 'Unknown'}",
         f"Card Code: {card['card_code']}",
     ]
-    y = 976
+    y = 1065
     metadata_font = _font(15, bold=True)
     for line in meta_lines:
         wrapped = textwrap.wrap(line, width=68) or [line]

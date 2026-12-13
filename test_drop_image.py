@@ -48,11 +48,11 @@ class DropImageTests(unittest.TestCase):
             self.assertEqual(image.size, (GRADED_WIDTH, GRADED_HEIGHT))
             self.assertEqual(image.mode, "RGBA")
             self.assertEqual(
-                image.getpixel((GRADED_WIDTH // 2, 900))[:3],
+                image.getpixel((GRADED_WIDTH // 2, 1000))[:3],
                 (60, 100, 180),
             )
             self.assertNotEqual(
-                image.getpixel((GRADED_WIDTH // 2, 970))[:3],
+                image.getpixel((GRADED_WIDTH // 2, 1070))[:3],
                 (60, 100, 180),
             )
 
