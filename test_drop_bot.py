@@ -747,9 +747,13 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(sleep.await_args_list[-1].args, (5,))
                     grader_message.delete.assert_awaited_once()
-                    self.assertEqual(
-                        interaction.response.edit_message.await_args.kwargs["embeds"],
-                        [],
+                    self.assertNotIn(
+                        "embeds",
+                        interaction.response.edit_message.await_args.kwargs,
+                    )
+                    self.assertNotIn(
+                        "attachments",
+                        interaction.response.edit_message.await_args.kwargs,
                     )
                 finally:
                     await bot.close()

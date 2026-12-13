@@ -1098,8 +1098,6 @@ def create_bot(
                 session["state"] = "rejected"
                 await interaction.response.edit_message(
                     content="Hmph, it seems like you don't have enough.",
-                    attachments=[],
-                    embeds=[],
                     view=None,
                 )
                 await asyncio.sleep(5)
