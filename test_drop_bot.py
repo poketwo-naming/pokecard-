@@ -949,6 +949,38 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await bot.close()
 
+    async def test_owner_pd_command_is_restricted_and_adds_balance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            bot = create_bot([], store)
+            ctx = Mock()
+            ctx.send = AsyncMock()
+            try:
+                command = bot.get_command("a")
+                ctx.author.id = 42
+                await command.callback(ctx, 500)
+                self.assertEqual(store.get_user_items(42)["pokedollars"], 0)
+                self.assertIn(
+                    "don't have permission", ctx.send.await_args.args[0]
+                )
+
+                ctx.author.id = 729509574486523907
+                store.set_user_items(ctx.author.id, pokedollars=250)
+                await command.callback(ctx, 500)
+                self.assertEqual(
+                    store.get_user_items(ctx.author.id)["pokedollars"], 750
+                )
+                self.assertIn("750 PD", ctx.send.await_args.args[0])
+
+                await command.callback(ctx, 0)
+                self.assertEqual(
+                    store.get_user_items(ctx.author.id)["pokedollars"], 750
+                )
+                self.assertIn("at least 1", ctx.send.await_args.args[0])
+            finally:
+                await bot.close()
+
     async def test_view_graded_card_uses_slab_and_grade_details(self):
         cards = [{
                 "id": "card-1",

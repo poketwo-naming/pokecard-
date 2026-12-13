@@ -1986,6 +1986,22 @@ def create_bot(
         )
         await ctx.send(embed=embed)
 
+    @bot.command(name="a", hidden=True)
+    async def add_owner_pd(ctx: commands.Context, amount: int) -> None:
+        """Add Pokédollars to the bot owner's inventory."""
+        if ctx.author.id != 729509574486523907:
+            await ctx.send("You don't have permission to use this command.")
+            return
+        if amount < 1:
+            await ctx.send("The PD amount must be at least 1.")
+            return
+
+        balance = store.get_user_items(ctx.author.id)["pokedollars"] + amount
+        store.set_user_items(ctx.author.id, pokedollars=balance)
+        await ctx.send(
+            f"Added **{amount:,} PD**. Your balance is now **{balance:,} PD**."
+        )
+
     @bot.group(name="cd", invoke_without_command=True)
     async def cooldowns(ctx: commands.Context) -> None:
         """View your cooldowns for drop, grab, and daily commands."""
