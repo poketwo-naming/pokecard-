@@ -63,6 +63,7 @@ GRADER_NEUTRAL_PATH = Path(__file__).with_name("assets") / "grader_neutral.png"
 GRADER_EXAMINING_PATH = Path(__file__).with_name("assets") / "grader_examining.png"
 GRADER_COMPLETE_PATH = Path(__file__).with_name("assets") / "grader_complete.png"
 logger = logging.getLogger(__name__)
+PURPLE_STAR_EMOJI = ":241178cosmicamethyststar:"
 
 
 def grading_range(freshness_stars: int) -> tuple[int, int]:
@@ -1392,7 +1393,7 @@ def create_bot(
                         name="Freshness",
                         value=(
                             "⭐" * detail["freshness_stars"]
-                            + "🟣" * bribe_stars
+                            + PURPLE_STAR_EMOJI * bribe_stars
                             + "☆" * (
                                 5 - detail["freshness_stars"] - bribe_stars
                             )
@@ -1663,7 +1664,7 @@ def create_bot(
         bribe_stars = 0
         if detail.get("grade") is not None:
             bribe_stars = max(0, grade_star_requirement(detail["grade"]) - freshness)
-        stars_filled = "⭐" * freshness + "🟣" * bribe_stars
+        stars_filled = "⭐" * freshness + PURPLE_STAR_EMOJI * bribe_stars
         stars_empty = "☆" * (5 - freshness - bribe_stars)
         freshness_display = stars_filled + stars_empty
         if detail["has_sleeve"]:
@@ -1724,7 +1725,7 @@ def create_bot(
                 embed.add_field(
                     name="Larry's Bribe",
                     value=(
-                        f"🟣 {bribe_stars} purple star"
+                        f"{PURPLE_STAR_EMOJI} {bribe_stars} purple star"
                         f"{'s' if bribe_stars != 1 else ''}"
                     ),
                     inline=True,

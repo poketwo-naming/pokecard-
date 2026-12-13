@@ -1065,8 +1065,11 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     field.name: field.value
                     for field in ctx.send.await_args.kwargs["embed"].fields
                 }
-                self.assertIn("🟣", fields["Freshness"])
-                self.assertEqual(fields["Larry's Bribe"], "🟣 1 purple star")
+                self.assertIn(":241178cosmicamethyststar:", fields["Freshness"])
+                self.assertEqual(
+                    fields["Larry's Bribe"],
+                    ":241178cosmicamethyststar: 1 purple star",
+                )
             finally:
                 await bot.close()
 
