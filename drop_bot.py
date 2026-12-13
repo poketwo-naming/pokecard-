@@ -63,7 +63,7 @@ GRADER_NEUTRAL_PATH = Path(__file__).with_name("assets") / "grader_neutral.png"
 GRADER_EXAMINING_PATH = Path(__file__).with_name("assets") / "grader_examining.png"
 GRADER_COMPLETE_PATH = Path(__file__).with_name("assets") / "grader_complete.png"
 logger = logging.getLogger(__name__)
-PURPLE_STAR_EMOJI = ":241178cosmicamethyststar:"
+PURPLE_STAR_EMOJI = "<:cosmicamethyststar:1581792801622851715>"
 
 
 def grading_range(freshness_stars: int) -> tuple[int, int]:
@@ -854,6 +854,7 @@ class DropClaimView(discord.ui.View):
                 content = f"<@{winner}> got the card over <@{other}>"
             else:
                 content = f"<@{winner}> fought {len(participants) - 1} and took the card"
+            content += f"\nCard Code: `{card['card_code']}`"
             await message.channel.send(content)
 
 

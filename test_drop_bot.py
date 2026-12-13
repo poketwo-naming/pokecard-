@@ -1065,10 +1065,13 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     field.name: field.value
                     for field in ctx.send.await_args.kwargs["embed"].fields
                 }
-                self.assertIn(":241178cosmicamethyststar:", fields["Freshness"])
+                self.assertIn(
+                    "<:cosmicamethyststar:1581792801622851715>",
+                    fields["Freshness"],
+                )
                 self.assertEqual(
                     fields["Larry's Bribe"],
-                    ":241178cosmicamethyststar: 1 purple star",
+                    "<:cosmicamethyststar:1581792801622851715> 1 purple star",
                 )
             finally:
                 await bot.close()
@@ -1176,7 +1179,9 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(expiry.done())
             await asyncio.wait_for(expiry, timeout=5)
             self.assertGreaterEqual(time.monotonic() - started, 4.95)
-            message.channel.send.assert_awaited_once_with("<@1> got the card over <@2>")
+            claim_message = message.channel.send.await_args.args[0]
+            self.assertTrue(claim_message.startswith("<@1> got the card over <@2>"))
+            self.assertIn("Card Code: `", claim_message)
             self.assertEqual(store.inventory_page(1, 1)[0], 1)
             self.assertEqual(store.pending_drops(), [])
 
@@ -1199,7 +1204,11 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(bot, "get_partial_messageable", return_value=channel):
                     await bot.on_ready()
                     await asyncio.sleep(0.05)
-                channel.send.assert_awaited_once_with("<@1> has claimed **Card**.")
+                claim_message = channel.send.await_args.args[0]
+                self.assertTrue(
+                    claim_message.startswith("<@1> has claimed **Card**.")
+                )
+                self.assertIn("Card Code: `", claim_message)
                 self.assertEqual(store.inventory_page(1, 1)[0], 1)
                 self.assertEqual(store.pending_drops(), [])
             finally:
@@ -1236,7 +1245,11 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 await view.resolve_contest(0, 1005, message)
                 rng.return_value.shuffle.assert_called_once()
             self.assertTrue(view.buttons[0].disabled)
-            message.channel.send.assert_awaited_once_with("<@3> fought 2 and took the card")
+            claim_message = message.channel.send.await_args.args[0]
+            self.assertTrue(
+                claim_message.startswith("<@3> fought 2 and took the card")
+            )
+            self.assertIn("Card Code: `", claim_message)
             self.assertEqual(store.inventory_page(3, 1)[0], 1)
 
     async def test_single_and_two_person_contest_messages(self):
@@ -1257,9 +1270,17 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 rng.return_value.shuffle.side_effect = lambda entries: entries.reverse()
                 await view.resolve_contest(0, 1005, message)
                 await view.resolve_contest(1, 1005, message)
-            self.assertEqual(
-                [call.args[0] for call in message.channel.send.await_args_list],
-                ["<@1> has claimed **Card 0**.", "<@3> got the card over <@2>"],
+            claim_messages = [
+                call.args[0] for call in message.channel.send.await_args_list
+            ]
+            self.assertTrue(
+                claim_messages[0].startswith("<@1> has claimed **Card 0**.")
+            )
+            self.assertTrue(
+                claim_messages[1].startswith("<@3> got the card over <@2>")
+            )
+            self.assertTrue(
+                all("Card Code: `" in message for message in claim_messages)
             )
             self.assertEqual(store.inventory_page(3, 1)[0], 1)
 
@@ -1295,7 +1316,9 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             message.channel.send = AsyncMock()
             with patch("time.time", return_value=1005):
                 await view.resolve_contest(0, 1005, message)
-            message.channel.send.assert_awaited_once_with("<@2> got the card over <@1>")
+            claim_message = message.channel.send.await_args.args[0]
+            self.assertTrue(claim_message.startswith("<@2> got the card over <@1>"))
+            self.assertIn("Card Code: `", claim_message)
             self.assertEqual(store.inventory_page(2, 1)[0], 1)
 
     async def test_drop_cooldown_survives_restart_and_alias_shares_it(self):
