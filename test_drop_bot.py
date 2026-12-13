@@ -602,6 +602,34 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await bot.close()
 
+    async def test_manual_drop_requires_the_configured_drop_channel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            bot = create_bot(
+                [{"name": "Test", "cards": [
+                    {"id": str(index), "name": "Card", "set_name": "Test"}
+                    for index in range(3)
+                ]}],
+                store,
+            )
+            ctx = Mock()
+            ctx.guild.id = 1
+            ctx.author.id = 42
+            ctx.channel.id = 456
+            ctx.send = AsyncMock()
+            try:
+                command = bot.get_command("drop")
+                await command.callback(ctx)
+                self.assertIn("Set a drop channel", ctx.send.await_args.args[0])
+
+                store.set_activity_drop_channel(1, 123)
+                await command.callback(ctx)
+                self.assertEqual(ctx.send.await_args.args[0], "Use `p!drop` in <#123>.")
+                self.assertNotIn("drop", store.get_user_cooldowns(42))
+            finally:
+                await bot.close()
+
     async def test_failed_activity_image_retries_without_consuming_progress(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]
         with tempfile.TemporaryDirectory() as directory:
@@ -645,8 +673,10 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
             store.initialize()
+            store.set_activity_drop_channel(1, 123)
             bot = create_bot([{"name": "Test", "cards": cards}], store)
             ctx = Mock()
+            ctx.guild.id = 1
             ctx.author.id = 42
             ctx.author.mention = "<@42>"
             ctx.channel.id = 123
@@ -832,7 +862,9 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             path = Path(directory) / "inventory.sqlite3"
             store = InventoryStore(path)
             store.initialize()
+            store.set_activity_drop_channel(1, 1)
             ctx = Mock()
+            ctx.guild.id = 1
             ctx.author.id = 1
             ctx.author.mention = "<@1>"
             ctx.channel.id = 1
@@ -1067,10 +1099,12 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         ]
         store = Mock()
         store.acquire_cooldown.return_value = 0
+        store.activity_drop_channel.return_value = 1
         store.wishlist_counts.return_value = {}
         store.wishlist_notification_users.return_value = []
         bot = create_bot(sets, store)
         ctx = Mock()
+        ctx.guild.id = 1
         ctx.author.id = 1
         ctx.author.mention = "<@1>"
         ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
@@ -1102,10 +1136,12 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         ]
         store = Mock()
         store.acquire_cooldown.return_value = 0
+        store.activity_drop_channel.return_value = 1
         store.wishlist_counts.return_value = {}
         store.wishlist_notification_users.return_value = []
         bot = create_bot(sets, store)
         ctx = Mock()
+        ctx.guild.id = 1
         ctx.author.id = 729509574486523907
         ctx.author.mention = "<@729509574486523907>"
         ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
@@ -1131,11 +1167,13 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         ]
         store = Mock()
         store.acquire_cooldown.return_value = 0
+        store.activity_drop_channel.return_value = 1
         store.create_drop.return_value = "drop-id"
         store.wishlist_counts.return_value = {}
         store.wishlist_notification_users.return_value = []
         bot = create_bot([{"name": "Test", "cards": cards}], store)
         ctx = Mock()
+        ctx.guild.id = 1
         ctx.channel.id = 1
         ctx.author.id = 1
         ctx.author.mention = "<@1>"
@@ -1238,11 +1276,13 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = InventoryStore(Path(directory) / "inventory.sqlite3")
             store.initialize()
+            store.set_activity_drop_channel(1, 4)
             store.add_wishlist_card(2, cards[0])
             store.add_wishlist_card(3, cards[0])
             store.toggle_wishlist_notifications(3)
             bot = create_bot([{"name": "Test", "cards": cards}], store)
             ctx = Mock()
+            ctx.guild.id = 1
             ctx.author.id = 1
             ctx.author.mention = "<@1>"
             ctx.channel.id = 4

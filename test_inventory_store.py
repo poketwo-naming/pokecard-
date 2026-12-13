@@ -46,6 +46,8 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertIsNone(self.store.record_activity(1, 1, 109, 2, 10, 300))
         restarted = InventoryStore(self.store.path)
         restarted.initialize()
+        self.assertEqual(restarted.activity_drop_channel(1), 123)
+        self.assertIsNone(restarted.activity_drop_channel(2))
         self.assertEqual(restarted.record_activity(1, 1, 110, 2, 10, 300), 123)
         restarted.finish_activity_drop(1, 110)
         self.assertIsNone(restarted.record_activity(1, 2, 111, 2, 10, 300))

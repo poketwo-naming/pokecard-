@@ -441,6 +441,14 @@ class InventoryStore:
             ).fetchone()
         return row["role_id"] if row and row["role_id"] is not None else None
 
+    def activity_drop_channel(self, guild_id: int) -> int | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT channel_id FROM activity_drop_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+        return row["channel_id"] if row is not None else None
+
     def record_activity(
         self, guild_id: int, user_id: int, now: int, threshold: int,
         user_interval: int, drop_interval: int,

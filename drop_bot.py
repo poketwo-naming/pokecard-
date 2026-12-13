@@ -1256,7 +1256,7 @@ def create_bot(
             await ctx.send("I need permission to view, send messages, and attach files in that channel.")
             return
         store.set_activity_drop_channel(ctx.guild.id, channel.id)
-        await ctx.send(f"Activity drops will appear in {channel.mention}.")
+        await ctx.send(f"All drops will appear in {channel.mention}.")
 
     @set_drop_channel.error
     async def set_drop_channel_error(ctx: commands.Context, error: commands.CommandError) -> None:
@@ -1302,6 +1302,20 @@ def create_bot(
                 )
                 return
             await ctx.send(f"Activity drops will now ping {role.mention}.")
+            return
+
+        if not ctx.guild:
+            await ctx.send("Use `p!drop` in a server's configured drop channel.")
+            return
+        drop_channel_id = store.activity_drop_channel(ctx.guild.id)
+        if drop_channel_id is None:
+            await ctx.send(
+                "Set a drop channel first with "
+                "`p!set drop channel #channel`."
+            )
+            return
+        if ctx.channel.id != drop_channel_id:
+            await ctx.send(f"Use `p!drop` in <#{drop_channel_id}>.")
             return
 
         retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
