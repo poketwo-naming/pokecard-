@@ -639,6 +639,51 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await bot.close()
 
+    async def test_timed_drop_uses_one_random_configured_channel(self):
+            guild_id = 1581692645879840790
+            cards = [
+                {"id": str(index), "name": "Card", "set_name": "Test"}
+                for index in range(3)
+            ]
+            with tempfile.TemporaryDirectory() as directory:
+                store = InventoryStore(Path(directory) / "inventory.sqlite3")
+                store.initialize()
+                store.add_drop_channel(guild_id, 123)
+                store.add_drop_channel(guild_id, 456)
+                store.set_activity_drop_role(guild_id, 777)
+                bot = create_bot([{"name": "Test", "cards": cards}], store)
+                channel = Mock(spec=discord.TextChannel)
+                channel.id = 456
+                channel.send = AsyncMock(return_value=SimpleNamespace(id=42))
+                guild = SimpleNamespace(
+                    id=guild_id,
+                    get_channel=Mock(return_value=channel),
+                )
+                try:
+                    sleep_count = 0
+
+                    async def run_once(delay):
+                        nonlocal sleep_count
+                        self.assertIn(delay, range(180, 301))
+                        sleep_count += 1
+                        if sleep_count > 1:
+                            raise asyncio.CancelledError
+
+                    bot.get_guild = Mock(return_value=guild)
+                    with patch("drop_bot.asyncio.sleep", side_effect=run_once), \
+                         patch("drop_bot.random.randint", return_value=240), \
+                         patch("drop_bot.random.choice", return_value=456), \
+                         patch("drop_bot.draw_mixed_drop", return_value=cards), \
+                         patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                         patch("drop_bot.expire_drop_message", new_callable=AsyncMock):
+                        await bot.on_ready()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await bot.timed_drop_task
+                        channel.send.assert_awaited_once()
+                        self.assertEqual(channel.send.await_args.args[0], "<@&777> Timed drop!")
+                finally:
+                    await bot.close()
+
     async def test_activity_drop_ping_role_configuration_does_not_use_drop_cooldown(self):
         store = Mock()
         store.set_activity_drop_role.return_value = True

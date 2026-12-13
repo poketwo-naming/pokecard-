@@ -120,6 +120,9 @@ Configure a role for automatic activity-drop notifications with
 `p!drop` commands. Configure the drop channel first with
 `p!set drop channel #channel`. Manual `p!drop` and `p!d` commands are only
 accepted in that channel.
+The configured server `1581692645879840790` may add multiple drop channels with
+the same command. It also receives automatic bot drops every 3–5 minutes in
+one randomly selected configured drop channel.
 
 Release cards with `p!release <cardcode>` or the shorter `p!r <cardcode>`.
 Use `p!release all` / `p!r all` to release every available card. Payouts use

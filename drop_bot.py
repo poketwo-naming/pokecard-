@@ -962,6 +962,7 @@ def create_bot(
     expiry_tasks: set[asyncio.Task[None]] = set()
     activity_locks: dict[int, asyncio.Lock] = {}
     grade_sessions: dict[tuple[int, int], dict[str, Any]] = {}
+    timed_drop_task: asyncio.Task[None] | None = None
 
     def schedule_expiry(
         drop_id: str,
@@ -1044,6 +1045,61 @@ def create_bot(
         store.set_drop_message(drop_id, message.id, expires_at)
         schedule_expiry(drop_id, message, expires_at, view)
         return True
+
+    async def publish_timed_drop() -> None:
+        channel_ids = store.drop_channels(MULTI_DROP_CHANNEL_GUILD_ID)
+        if not channel_ids:
+            return
+        guild = bot.get_guild(MULTI_DROP_CHANNEL_GUILD_ID)
+        if guild is None:
+            return
+        channel_id = random.choice(channel_ids)
+        channel = guild.get_channel(channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            logger.error(
+                "Timed drop channel %s is unavailable in guild %s",
+                channel_id,
+                MULTI_DROP_CHANNEL_GUILD_ID,
+            )
+            return
+        counts = store.wishlist_counts()
+        cards = draw_mixed_drop(sets, wishlist_counts=counts)
+        await publish_drop(
+            channel.id,
+            channel.send,
+            list(cards),
+            0,
+            "Timed drop!",
+            [],
+            store.activity_drop_role(MULTI_DROP_CHANNEL_GUILD_ID),
+        )
+
+    async def timed_drop_loop() -> None:
+        while True:
+            await asyncio.sleep(random.randint(3 * 60, 5 * 60))
+            try:
+                await publish_timed_drop()
+            except asyncio.CancelledError:
+                raise
+            except discord.HTTPException:
+                logger.exception(
+                    "Couldn't publish a timed drop in guild %s",
+                    MULTI_DROP_CHANNEL_GUILD_ID,
+                )
+
+    original_close = bot.close
+
+    async def close_with_timed_drop() -> None:
+        nonlocal timed_drop_task
+        if timed_drop_task is not None and not timed_drop_task.done():
+            timed_drop_task.cancel()
+            try:
+                await timed_drop_task
+            except asyncio.CancelledError:
+                pass
+        await original_close()
+
+    bot.close = close_with_timed_drop
 
     def grade_embed(
         stage: str, payment_currency: str | None = None,
@@ -1301,6 +1357,10 @@ def create_bot(
 
     @bot.event
     async def on_ready() -> None:
+        nonlocal timed_drop_task
+        if timed_drop_task is None or timed_drop_task.done():
+            timed_drop_task = asyncio.create_task(timed_drop_loop())
+            bot.timed_drop_task = timed_drop_task
         for drop in store.pending_drops():
             if drop["drop_id"] in restored_drop_ids:
                 continue
