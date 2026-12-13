@@ -22,6 +22,7 @@ from drop_bot import (
     create_commands_embed,
     create_inventory_embed,
     expire_drop_message,
+    grade_star_requirement,
     grading_range,
     load_drop_data,
     parse_market_price,
@@ -59,6 +60,10 @@ class DropCommandTests(unittest.TestCase):
         self.assertEqual(grading_range(3), (4, 7))
         self.assertEqual(grading_range(4), (6, 9))
         self.assertEqual(grading_range(5), (8, 10))
+
+    def test_grade_star_requirement_uses_minimum_tier(self):
+        self.assertEqual(grade_star_requirement(6), 3)
+        self.assertEqual(grade_star_requirement(10), 5)
 
     def test_load_drop_data_excludes_logo_entries(self):
         data = {
@@ -1022,6 +1027,48 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                     )
                 finally:
                     await bot.close()
+
+    async def test_view_graded_card_marks_successful_bribe_with_purple_star(self):
+        cards = [{
+            "id": "card-1",
+            "name": "Miraidon",
+            "set_name": "Scarlet & Violet",
+            "image_url": "https://cards/miraidon.png",
+        }] * 3
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop_id = store.create_drop(1, cards, expires_at=100, dropper_id=1)
+            card = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            store.add_sleeve(card["card_code"], now=10 + 86_400)
+            store.set_user_items(42, pokedollars=900)
+            store.grade_card(
+                42, card["card_code"], 9, "Mint", "CERT123", "pd", now=20
+            )
+            store.set_user_items(42, pokedollars=100)
+            store.bribe_grade(
+                42, card["card_code"], 100, acceptance_roll=0, now=30
+            )
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.send = AsyncMock()
+            try:
+                with patch(
+                    "drop_bot.create_graded_card_image",
+                    return_value=BytesIO(b"graded"),
+                ):
+                    await bot.get_command("v").callback(ctx, card["card_code"])
+
+                fields = {
+                    field.name: field.value
+                    for field in ctx.send.await_args.kwargs["embed"].fields
+                }
+                self.assertIn("🟣", fields["Freshness"])
+                self.assertEqual(fields["Larry's Bribe"], "🟣 1 purple star")
+            finally:
+                await bot.close()
 
     async def test_failed_activity_image_retries_without_consuming_progress(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]

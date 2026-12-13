@@ -72,6 +72,13 @@ def grading_range(freshness_stars: int) -> tuple[int, int]:
         raise ValueError("Freshness stars must be between 0 and 5.") from error
 
 
+def grade_star_requirement(grade: int) -> int:
+    for stars, (minimum, maximum) in GRADING_RANGES.items():
+        if minimum <= grade <= maximum:
+            return stars
+    raise ValueError("Grade must be between 0 and 10.")
+
+
 def create_inventory_embed(
     cards: list[dict[str, Any]], page: int, total_pages: int, total: int,
     order: str = "time",
@@ -1375,6 +1382,23 @@ def create_bot(
                 embed.add_field(
                     name="Grade Label", value=result["grade_label"], inline=True
                 )
+                bribe_stars = max(
+                    0,
+                    grade_star_requirement(result["grade"])
+                    - detail["freshness_stars"],
+                )
+                if bribe_stars:
+                    embed.add_field(
+                        name="Freshness",
+                        value=(
+                            "⭐" * detail["freshness_stars"]
+                            + "🟣" * bribe_stars
+                            + "☆" * (
+                                5 - detail["freshness_stars"] - bribe_stars
+                            )
+                        ),
+                        inline=False,
+                    )
                 embed.add_field(
                     name="Certification",
                     value=f"`{result['certification_code']}`",
@@ -1636,8 +1660,11 @@ def create_bot(
             return
 
         freshness = detail["freshness_stars"]
-        stars_filled = "⭐" * freshness
-        stars_empty = "☆" * (5 - freshness)
+        bribe_stars = 0
+        if detail.get("grade") is not None:
+            bribe_stars = max(0, grade_star_requirement(detail["grade"]) - freshness)
+        stars_filled = "⭐" * freshness + "🟣" * bribe_stars
+        stars_empty = "☆" * (5 - freshness - bribe_stars)
         freshness_display = stars_filled + stars_empty
         if detail["has_sleeve"]:
             freshness_display += " ✨ (Slay)"
@@ -1693,6 +1720,15 @@ def create_bot(
                 value=f"`{detail['certification_code']}`",
                 inline=True,
             )
+            if bribe_stars:
+                embed.add_field(
+                    name="Larry's Bribe",
+                    value=(
+                        f"🟣 {bribe_stars} purple star"
+                        f"{'s' if bribe_stars != 1 else ''}"
+                    ),
+                    inline=True,
+                )
 
         if graded:
             await ctx.send(
