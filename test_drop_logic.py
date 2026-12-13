@@ -102,6 +102,33 @@ class DropLogicTests(unittest.TestCase):
 
         self.assertEqual(drop, [card, card, card])
 
+    def test_guaranteed_good_card_replaces_a_fully_common_drop(self):
+        cards = [
+            {"id": "common-1", "rarity": "Common"},
+            {"id": "common-2", "rarity": "Common"},
+            {"id": "common-3", "rarity": "Common"},
+            {"id": "rare", "rarity": "Rare"},
+        ]
+
+        drop = draw_drop(
+            cards, random.Random(1), guarantee_good_card=True
+        )
+
+        self.assertTrue(
+            any(drop_rarity(card) in {
+                "rare", "special", "full_art_special", "rainbow",
+                "full_art_rare", "gold", "shiny",
+            } for card in drop)
+        )
+
+    def test_guaranteed_good_card_raises_when_set_has_no_good_card(self):
+        cards = [
+            {"id": str(index), "rarity": "Common"} for index in range(3)
+        ]
+
+        with self.assertRaisesRegex(ValueError, "rare-or-better"):
+            draw_drop(cards, random.Random(1), guarantee_good_card=True)
+
     def test_mixed_drop_uses_different_sets_when_available(self):
         sets = [
             {"cards": [{"id": f"{set_id}-{i}", "rarity": "Common"} for i in range(3)]}
@@ -112,6 +139,22 @@ class DropLogicTests(unittest.TestCase):
             drop = draw_mixed_drop(sets, random.Random(seed))
             self.assertEqual(len(drop), 3)
             self.assertEqual({card["id"][0] for card in drop}, {"a", "b", "c"})
+
+    def test_mixed_drop_can_guarantee_a_good_card_across_sets(self):
+        sets = [
+            {"cards": [
+                {"id": "common-1", "rarity": "Common"},
+                {"id": "common-2", "rarity": "Common"},
+                {"id": "common-3", "rarity": "Common"},
+            ]},
+            {"cards": [{"id": "rare", "rarity": "Rare"}]},
+        ]
+
+        drop = draw_mixed_drop(
+            sets, random.Random(1), guarantee_good_card=True
+        )
+
+        self.assertIn("rare", {card["id"] for card in drop})
 
     def test_mixed_drop_uses_rarity_not_published_pull_rates(self):
         labels = [

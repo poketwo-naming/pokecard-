@@ -16,6 +16,15 @@ RARITY_WEIGHTS = {
     "gold": 0.08,
     "shiny": 0.02,
 }
+GOOD_DROP_RARITIES = {
+    "rare",
+    "special",
+    "full_art_special",
+    "rainbow",
+    "full_art_rare",
+    "gold",
+    "shiny",
+}
 
 RELEASE_PD_AT_FIVE_STARS = {
     "energy": 5,
@@ -170,6 +179,7 @@ def choose_rated_card(
 def draw_drop(
     cards: Sequence[Mapping[str, Any]], rng: random.Random | None = None,
     wishlist_counts: Mapping[str, int] | None = None,
+    guarantee_good_card: bool = False,
 ) -> list[Mapping[str, Any]]:
     if not cards:
         raise ValueError("A drop set must contain at least one card")
@@ -192,6 +202,8 @@ def draw_drop(
         drop = (weighted_cards(cards, 3, generator, wishlist_counts)
                 if wishlist_counts else generator.choices(cards, k=3))
 
+    if guarantee_good_card:
+        drop = ensure_good_card(drop, cards, generator, wishlist_counts)
     generator.shuffle(drop)
     return drop
 
@@ -222,6 +234,7 @@ def weighted_cards(
 def draw_mixed_drop(
     sets: Sequence[Mapping[str, Any]], rng: random.Random | None = None,
     wishlist_counts: Mapping[str, int] | None = None,
+    guarantee_good_card: bool = False,
 ) -> list[Mapping[str, Any]]:
     if not sets or any(not card_set["cards"] for card_set in sets):
         raise ValueError("A mixed drop needs non-empty sets")
@@ -275,5 +288,43 @@ def draw_mixed_drop(
         selected.append((set_index, card))
         drop.append(card)
 
+    if guarantee_good_card:
+        all_cards = [card for card_set in sets for card in card_set["cards"]]
+        drop = ensure_good_card(drop, all_cards, generator, wishlist_counts)
     generator.shuffle(drop)
     return drop
+
+
+def ensure_good_card(
+    drop: Sequence[Mapping[str, Any]],
+    available_cards: Sequence[Mapping[str, Any]],
+    generator: random.Random,
+    wishlist_counts: Mapping[str, int] | None = None,
+) -> list[Mapping[str, Any]]:
+    guaranteed_drop = list(drop)
+    if any(drop_rarity(card) in GOOD_DROP_RARITIES for card in guaranteed_drop):
+        return guaranteed_drop
+
+    good_cards = [
+        card for card in available_cards
+        if drop_rarity(card) in GOOD_DROP_RARITIES
+    ]
+    if not good_cards:
+        raise ValueError("A guaranteed good drop requires at least one rare-or-better card")
+
+    selected_ids = {
+        str(card["id"]) for card in guaranteed_drop if card.get("id") is not None
+    }
+    unique_candidates = [
+        card for card in good_cards
+        if card.get("id") is None or str(card["id"]) not in selected_ids
+    ]
+    candidates = unique_candidates or good_cards
+    weights = [
+        RARITY_WEIGHTS[drop_rarity(card)]
+        / (1 + (wishlist_counts or {}).get(str(card.get("id")), 0))
+        for card in candidates
+    ]
+    replacement = generator.choices(candidates, weights=weights, k=1)[0]
+    guaranteed_drop[generator.randrange(len(guaranteed_drop))] = replacement
+    return guaranteed_drop

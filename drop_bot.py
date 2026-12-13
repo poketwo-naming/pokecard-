@@ -46,6 +46,7 @@ ACTIVITY_MESSAGE_THRESHOLD = 30
 ACTIVITY_USER_INTERVAL = 10
 ACTIVITY_DROP_INTERVAL = 3 * 60
 COMMANDS_PAGE_SIZE = 15
+GUARANTEED_GOOD_CARD_USER_IDS = {729509574486523907}
 logger = logging.getLogger(__name__)
 
 
@@ -1309,17 +1310,22 @@ def create_bot(
             await ctx.send(f"You can drop cards again in {minutes}m {seconds}s.")
             return
         counts = store.wishlist_counts()
+        guarantee_good_card = ctx.author.id in GUARANTEED_GOOD_CARD_USER_IDS
         if set_name:
             try:
                 card_set = select_drop_set(sets, set_name)
             except ValueError:
                 await ctx.send("Unknown set. Use `p!sets` to see available sets.")
                 return
-            cards = (draw_drop(card_set["cards"], wishlist_counts=counts)
-                     if counts else draw_drop(card_set["cards"]))
+            draw_kwargs = {"wishlist_counts": counts} if counts else {}
+            if guarantee_good_card:
+                draw_kwargs["guarantee_good_card"] = True
+            cards = draw_drop(card_set["cards"], **draw_kwargs)
         else:
-            cards = (draw_mixed_drop(sets, wishlist_counts=counts)
-                     if counts else draw_mixed_drop(sets))
+            draw_kwargs = {"wishlist_counts": counts} if counts else {}
+            if guarantee_good_card:
+                draw_kwargs["guarantee_good_card"] = True
+            cards = draw_mixed_drop(sets, **draw_kwargs)
         cards = [{**card, "set_name": card["set_name"]} for card in cards]
         await publish_drop(
             ctx.channel.id, ctx.send, cards, ctx.author.id,

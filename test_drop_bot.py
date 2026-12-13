@@ -1087,6 +1087,43 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await bot.close()
 
+    async def test_guaranteed_user_gets_good_card_option_in_each_drop_mode(self):
+        sets = [
+            {"name": name, "cards": [
+                {
+                    "id": f"{name}-{i}",
+                    "name": f"Card {i}",
+                    "set_name": name,
+                    "rarity": "Rare" if i == 0 else "Common",
+                }
+                for i in range(3)
+            ]}
+            for name in ("Perfect Order", "Surging Sparks")
+        ]
+        store = Mock()
+        store.acquire_cooldown.return_value = 0
+        store.wishlist_counts.return_value = {}
+        store.wishlist_notification_users.return_value = []
+        bot = create_bot(sets, store)
+        ctx = Mock()
+        ctx.author.id = 729509574486523907
+        ctx.author.mention = "<@729509574486523907>"
+        ctx.send = AsyncMock(return_value=SimpleNamespace(id=42))
+        ctx.channel.id = 1
+        try:
+            with patch("drop_bot.create_drop_image", return_value=BytesIO(b"image")), \
+                 patch("drop_bot.draw_mixed_drop", return_value=sets[0]["cards"]) as mixed, \
+                 patch("drop_bot.draw_drop", return_value=sets[1]["cards"]) as single:
+                await bot.get_command("drop").callback(ctx)
+                mixed.assert_called_once_with(sets, guarantee_good_card=True)
+
+                await bot.get_command("d").callback(ctx, set_name="Surging Sparks")
+                single.assert_called_once_with(
+                    sets[1]["cards"], guarantee_good_card=True
+                )
+        finally:
+            await bot.close()
+
     async def test_new_drop_expires_one_minute_after_message_is_sent(self):
         cards = [
             {"id": str(i), "name": "Card", "set_name": "Test"}
