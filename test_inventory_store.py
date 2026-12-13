@@ -380,6 +380,29 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.inventory_page(42, 1, "p", "pikachu")[0], 2)
         self.assertEqual(self.store.inventory_page(42, 1, "n", "mew")[0], 0)
 
+    def test_inventory_page_filters_sleeved_cards(self):
+        inventory_cards = [
+            {"id": "sleeved", "name": "Pikachu", "set_name": "151"},
+            {"id": "plain", "name": "Charizard", "set_name": "Obsidian Flames"},
+        ]
+        claimed = []
+        for card in inventory_cards:
+            drop_id = self.store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=999
+            )
+            claimed.append(
+                self.store.claim_card(
+                    drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+                )
+            )
+        self.store.add_sleeve(claimed[0]["card_code"], now=10)
+
+        total, sleeved = self.store.inventory_page(42, 1, "sl")
+
+        self.assertEqual(total, 1)
+        self.assertEqual(sleeved[0]["card_code"], claimed[0]["card_code"])
+        self.assertTrue(sleeved[0]["has_sleeve"])
+
     def test_inventory_page_supports_each_order(self):
         inventory_cards = [
             {

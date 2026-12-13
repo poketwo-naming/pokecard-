@@ -843,9 +843,9 @@ class InventoryStore:
     ) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
-        if category is not None and category not in {"n", "s", "p"}:
+        if category is not None and category not in {"n", "s", "p", "sl"}:
             raise ValueError("Unknown inventory filter")
-        if category is not None and not query:
+        if category is not None and category != "sl" and not query:
             raise ValueError("Inventory filters require a query")
         if order not in {"rarity", "time", "wishlist", "set", "alphabetic"}:
             raise ValueError("Unknown inventory order")
@@ -853,7 +853,14 @@ class InventoryStore:
         offset = (page - 1) * PAGE_SIZE
         condition = ""
         filter_values: tuple[Any, ...] = ()
-        if category is not None:
+        if category == "sl":
+            condition = (
+                "AND EXISTS ("
+                "SELECT 1 FROM card_sleeves cs "
+                "WHERE cs.card_code = i.card_code AND cs.has_sleeve = 1"
+                ")"
+            )
+        elif category is not None:
             escaped_query = (
                 str(query)
                 .replace("\\", "\\\\")
@@ -893,9 +900,11 @@ class InventoryStore:
                 f"""
                 SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
                 FROM inventory i
+                LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
                 WHERE i.owner_id = ? {condition}
                 ORDER BY {order_by}
                 {"LIMIT ? OFFSET ?" if order != "rarity" else ""}
@@ -925,9 +934,11 @@ class InventoryStore:
                 """
                 SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
                 FROM inventory i
+                LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
                 WHERE i.owner_id = ?
                 ORDER BY i.claimed_at DESC, i.rowid DESC
                 """,

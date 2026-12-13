@@ -80,7 +80,8 @@ def create_inventory_embed(
         for card in cards:
             number = f" #{card['number']}" if card.get("number") else ""
             lines.append(
-                f"🃏 **{card['name']}**{number} · {card['set_name']} · "
+                f"{'🛡️ ' if card.get('has_sleeve') else '🃏 '}"
+                f"**{card['name']}**{number} · {card['set_name']} · "
                 f"{drop_rarity(card).replace('_', ' ').title()} · "
                 f"Print #{card['print_number']} · `{card['card_code']}` · "
                 f"♡ {card.get('wishlist_count', 0)}"
@@ -1511,7 +1512,7 @@ def create_bot(
         else:
             await ctx.send(embed=embed)
 
-    @bot.command(name="dex")
+    @bot.command(name="dex", aliases=["deks"])
     async def dex(ctx: commands.Context, *, arguments: str = "") -> None:
         page = 1
         category: str | None = None
@@ -1525,8 +1526,12 @@ def create_bot(
         if order_match:
             order = order_match.group(1).lower()
             arguments = arguments[:order_match.start()].strip()
+        sleeve_filter = re.fullmatch(r"\s*--(?:sl|sleeved)\s*", arguments, re.IGNORECASE)
         filter_match = re.fullmatch(r"\s*--([nsp])\s+(.+?)\s*", arguments, re.IGNORECASE)
-        if filter_match:
+        if sleeve_filter:
+            category = "sl"
+            arguments = ""
+        elif filter_match:
             category = filter_match.group(1).lower()
             query = filter_match.group(2).strip()
         elif arguments.strip():
@@ -1534,7 +1539,8 @@ def create_bot(
                 page = int(arguments.strip())
             except ValueError:
                 await ctx.send(
-                    "Use `p!dex <page>`, `p!dex --n <card name>`, "
+                    "Use `p!dex <page>`, `p!deks --sl`, `p!dex --sleeved`, "
+                    "`p!dex --n <card name>`, "
                     "`p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. "
                     "Add `ordered rarity|time|wishlist|set|alphabetic`."
                 )
@@ -1548,6 +1554,9 @@ def create_bot(
             ctx.author.id, page, category, query, order
         )
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
+        if category == "sl" and total == 0:
+            await ctx.send("You don't have any sleeved cards yet.")
+            return
         if category and total == 0:
             await ctx.send("No cards in your Pokédex match that filter.")
             return

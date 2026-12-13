@@ -1359,6 +1359,33 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await bot.close()
 
+    async def test_deks_alias_filters_sleeved_cards(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            card = {"id": "pika", "name": "Pikachu", "set_name": "151"}
+            drop_id = store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=1
+            )
+            claimed = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            store.add_sleeve(claimed["card_code"], now=10)
+            bot = create_bot([{"name": "All", "cards": [card]}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.send = AsyncMock()
+            try:
+                self.assertIs(bot.get_command("dex"), bot.get_command("deks"))
+                for arguments in ("--sl", "--sleeved"):
+                    await bot.get_command("deks").callback(ctx, arguments=arguments)
+                    embed = ctx.send.await_args.kwargs["embed"]
+                    self.assertIn("Pikachu", embed.description)
+                    self.assertIn("1 card(s)", embed.footer.text)
+                    self.assertIn("🛡️", embed.description)
+            finally:
+                await bot.close()
+
     async def test_default_drop_mixes_sets_but_named_drop_stays_in_set(self):
         sets = [
             {"name": name, "cards": [
