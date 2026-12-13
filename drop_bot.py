@@ -79,8 +79,12 @@ def create_inventory_embed(
         lines = []
         for card in cards:
             number = f" #{card['number']}" if card.get("number") else ""
+            status_icon = (
+                "🏷️ " if card.get("grade") is not None
+                else "🛡️ " if card.get("has_sleeve") else "🃏 "
+            )
             lines.append(
-                f"{'🛡️ ' if card.get('has_sleeve') else '🃏 '}"
+                f"{status_icon}"
                 f"**{card['name']}**{number} · {card['set_name']} · "
                 f"{drop_rarity(card).replace('_', ' ').title()} · "
                 f"Print #{card['print_number']} · `{card['card_code']}` · "
@@ -1223,6 +1227,12 @@ def create_bot(
         if detail.get("grade") is not None:
             await ctx.send("That card has already been graded.")
             return
+        if not detail["has_sleeve"]:
+            await ctx.send(
+                "You must apply a sleeve to this card before it can be graded. "
+                f"Use `p!add sleeve {detail['card_code']}`."
+            )
+            return
 
         minimum_grade, maximum_grade = grading_range(detail["freshness_stars"])
         grade = random.randint(minimum_grade, maximum_grade)
@@ -1526,10 +1536,16 @@ def create_bot(
         if order_match:
             order = order_match.group(1).lower()
             arguments = arguments[:order_match.start()].strip()
-        sleeve_filter = re.fullmatch(r"\s*--(?:sl|sleeved)\s*", arguments, re.IGNORECASE)
+        sleeve_filter = re.fullmatch(
+            r"\s*--(?:sl|sleeved)\s*", arguments, re.IGNORECASE
+        )
+        graded_filter = re.fullmatch(r"\s*--graded\s*", arguments, re.IGNORECASE)
         filter_match = re.fullmatch(r"\s*--([nsp])\s+(.+?)\s*", arguments, re.IGNORECASE)
         if sleeve_filter:
             category = "sl"
+            arguments = ""
+        elif graded_filter:
+            category = "graded"
             arguments = ""
         elif filter_match:
             category = filter_match.group(1).lower()
@@ -1540,6 +1556,7 @@ def create_bot(
             except ValueError:
                 await ctx.send(
                     "Use `p!dex <page>`, `p!deks --sl`, `p!dex --sleeved`, "
+                    "`p!dex --graded`, "
                     "`p!dex --n <card name>`, "
                     "`p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. "
                     "Add `ordered rarity|time|wishlist|set|alphabetic`."
@@ -1556,6 +1573,9 @@ def create_bot(
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
         if category == "sl" and total == 0:
             await ctx.send("You don't have any sleeved cards yet.")
+            return
+        if category == "graded" and total == 0:
+            await ctx.send("You don't have any graded cards yet.")
             return
         if category and total == 0:
             await ctx.send("No cards in your Pokédex match that filter.")

@@ -155,6 +155,7 @@ class InventoryStoreTests(unittest.TestCase):
             drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
         )
         self.store.set_user_items(42, pokedollars=900)
+        self.store.add_sleeve(card["card_code"], now=10)
 
         graded = self.store.grade_card(
             42, card["card_code"], 10, "Gem Mint", "CERT123", "pd", now=20
@@ -172,6 +173,23 @@ class InventoryStoreTests(unittest.TestCase):
                 42, card["card_code"], 9, "Mint", "CERT456", "pd", now=30
             )
 
+    def test_card_grading_requires_a_sleeve(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.set_user_items(42, pokedollars=900)
+
+        with self.assertRaisesRegex(ValueError, "must sleeve"):
+            self.store.grade_card(
+                42, card["card_code"], 10, "Gem Mint", "CERT123", "pd", now=20
+            )
+
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 900)
+        self.assertIsNone(self.store.card_detail(card["card_code"])["grade"])
+
     def test_card_grading_rejects_an_insufficient_bottle_cap_balance(self):
         drop_id = self.store.create_drop(
             1, cards(), expires_at=100, dropper_id=999
@@ -179,6 +197,7 @@ class InventoryStoreTests(unittest.TestCase):
         card = self.store.claim_card(
             drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
         )
+        self.store.add_sleeve(card["card_code"], now=10)
 
         with self.assertRaisesRegex(InsufficientItemsError, "Golden Bottle Cap"):
             self.store.grade_card(
@@ -402,6 +421,33 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertEqual(sleeved[0]["card_code"], claimed[0]["card_code"])
         self.assertTrue(sleeved[0]["has_sleeve"])
+
+    def test_inventory_page_filters_graded_cards(self):
+        inventory_cards = [
+            {"id": "graded", "name": "Pikachu", "set_name": "151"},
+            {"id": "plain", "name": "Charizard", "set_name": "Obsidian Flames"},
+        ]
+        claimed = []
+        for card in inventory_cards:
+            drop_id = self.store.create_drop(
+                1, [card, card, card], expires_at=100, dropper_id=999
+            )
+            claimed.append(
+                self.store.claim_card(
+                    drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+                )
+            )
+        self.store.set_user_items(42, pokedollars=750)
+        self.store.add_sleeve(claimed[0]["card_code"], now=10)
+        self.store.grade_card(
+            42, claimed[0]["card_code"], 10, "Gem Mint", "CERT123", "pd", now=20
+        )
+
+        total, graded = self.store.inventory_page(42, 1, "graded")
+
+        self.assertEqual(total, 1)
+        self.assertEqual(graded[0]["card_code"], claimed[0]["card_code"])
+        self.assertEqual(graded[0]["grade"], 10)
 
     def test_inventory_page_supports_each_order(self):
         inventory_cards = [

@@ -843,9 +843,9 @@ class InventoryStore:
     ) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
-        if category is not None and category not in {"n", "s", "p", "sl"}:
+        if category is not None and category not in {"n", "s", "p", "sl", "graded"}:
             raise ValueError("Unknown inventory filter")
-        if category is not None and category != "sl" and not query:
+        if category is not None and category not in {"sl", "graded"} and not query:
             raise ValueError("Inventory filters require a query")
         if order not in {"rarity", "time", "wishlist", "set", "alphabetic"}:
             raise ValueError("Unknown inventory order")
@@ -858,6 +858,13 @@ class InventoryStore:
                 "AND EXISTS ("
                 "SELECT 1 FROM card_sleeves cs "
                 "WHERE cs.card_code = i.card_code AND cs.has_sleeve = 1"
+                ")"
+            )
+        elif category == "graded":
+            condition = (
+                "AND EXISTS ("
+                "SELECT 1 FROM card_grades cg "
+                "WHERE cg.card_code = i.card_code"
                 ")"
             )
         elif category is not None:
@@ -901,10 +908,12 @@ class InventoryStore:
                 SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
                        COALESCE(cs.has_sleeve, 0) AS has_sleeve,
+                       cg.grade,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
                 FROM inventory i
                 LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
+                LEFT JOIN card_grades cg ON cg.card_code = i.card_code
                 WHERE i.owner_id = ? {condition}
                 ORDER BY {order_by}
                 {"LIMIT ? OFFSET ?" if order != "rarity" else ""}
@@ -935,10 +944,12 @@ class InventoryStore:
                 SELECT i.card_code, i.card_id, i.name, i.set_name, i.number, i.image_url,
                        i.rarity, i.print_number, i.claimed_at,
                        COALESCE(cs.has_sleeve, 0) AS has_sleeve,
+                       cg.grade,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count
                 FROM inventory i
                 LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
+                LEFT JOIN card_grades cg ON cg.card_code = i.card_code
                 WHERE i.owner_id = ?
                 ORDER BY i.claimed_at DESC, i.rowid DESC
                 """,
@@ -1158,6 +1169,16 @@ class InventoryStore:
             ).fetchone()
             if card is None or card["owner_id"] != owner_id:
                 raise ValueError("Card not found in your Pokédex.")
+            if not connection.execute(
+                """
+                SELECT 1 FROM card_sleeves
+                WHERE card_code = ? AND has_sleeve = 1
+                """,
+                (card["card_code"],),
+            ).fetchone():
+                raise ValueError(
+                    "You must sleeve this card before it can be graded."
+                )
             if connection.execute(
                 "SELECT 1 FROM card_grades WHERE card_code = ?",
                 (card["card_code"],),
