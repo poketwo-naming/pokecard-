@@ -1088,6 +1088,31 @@ def create_bot(
                     ephemeral=True,
                 )
                 return
+            items = store.get_user_items(ctx.author.id)
+            has_payment = (
+                items["pokedollars"] >= 750
+                if currency == "pd"
+                else items["golden_bottle_caps"] >= 1
+            )
+            if not has_payment:
+                session["state"] = "rejected"
+                await interaction.response.edit_message(
+                    content="Hmph, it seems like you don't have enough.",
+                    attachments=[],
+                    embeds=[],
+                    view=None,
+                )
+                await asyncio.sleep(5)
+                if grade_sessions.get(key) is session:
+                    grade_sessions.pop(key)
+                try:
+                    await interaction.message.delete()
+                except discord.HTTPException:
+                    logger.exception(
+                        "Couldn't delete rejected grading message for user %s",
+                        ctx.author.id,
+                    )
+                return
             session["payment_currency"] = currency
             session["state"] = "awaiting_card"
             portrait, details = grade_embed("payment", currency)

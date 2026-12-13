@@ -710,6 +710,50 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await bot.close()
 
+    async def test_grade_rejects_payment_when_balance_is_insufficient(self):
+        cards = [{
+                "id": "card-1",
+                "name": "Pikachu",
+                "set_name": "Test",
+                "image_url": "https://cards/pikachu.png",
+        }] * 3
+        with tempfile.TemporaryDirectory() as directory:
+                store = InventoryStore(Path(directory) / "inventory.sqlite3")
+                store.initialize()
+                bot = create_bot([{"name": "Test", "cards": cards}], store)
+                ctx = Mock()
+                ctx.author.id = 42
+                ctx.author.mention = "<@42>"
+                ctx.channel.id = 123
+                grader_message = SimpleNamespace(
+                    edit=AsyncMock(),
+                    delete=AsyncMock(),
+                )
+                ctx.send = AsyncMock(return_value=grader_message)
+                try:
+                    with patch("drop_bot.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                        await bot.get_command("grade").callback(ctx)
+                        payment_view = grader_message.edit.await_args.kwargs["view"]
+                        interaction = Mock()
+                        interaction.user.id = 42
+                        interaction.message = grader_message
+                        interaction.response.edit_message = AsyncMock()
+
+                        await payment_view.pay_pd.callback(interaction)
+
+                    self.assertEqual(
+                        interaction.response.edit_message.await_args.kwargs["content"],
+                        "Hmph, it seems like you don't have enough.",
+                    )
+                    self.assertEqual(sleep.await_args_list[-1].args, (5,))
+                    grader_message.delete.assert_awaited_once()
+                    self.assertEqual(
+                        interaction.response.edit_message.await_args.kwargs["embeds"],
+                        [],
+                    )
+                finally:
+                    await bot.close()
+
     async def test_view_graded_card_uses_slab_and_grade_details(self):
         cards = [{
                 "id": "card-1",
