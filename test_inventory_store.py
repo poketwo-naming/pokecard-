@@ -136,6 +136,17 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(restarted.activity_drop_role(1), 42)
         self.assertIsNone(restarted.activity_drop_role(2))
 
+    def test_additional_drop_channels_are_persisted(self):
+        self.store.set_activity_drop_channel(1, 123)
+        self.store.add_drop_channel(1, 456)
+
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        self.assertEqual(restarted.drop_channels(1), [123, 456])
+        self.assertTrue(restarted.is_drop_channel(1, 123))
+        self.assertTrue(restarted.is_drop_channel(1, 456))
+        self.assertFalse(restarted.is_drop_channel(1, 789))
+
     def test_card_grading_charges_payment_once_and_persists(self):
         drop_id = self.store.create_drop(
             1, cards(), expires_at=100, dropper_id=999

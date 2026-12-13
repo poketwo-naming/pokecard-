@@ -583,6 +583,62 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await bot.close()
 
+    async def test_special_guild_accepts_multiple_drop_channels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            bot = create_bot(
+                [{"name": "Test", "cards": [
+                    {"id": str(index), "name": "Card", "set_name": "Test"}
+                    for index in range(3)
+                ]}],
+                store,
+            )
+            guild_id = 1581692645879840790
+            configure = Mock()
+            configure.guild.id = guild_id
+            configure.guild.me = Mock()
+            configure.send = AsyncMock()
+            first = Mock(spec=discord.TextChannel)
+            first.id = 123
+            first.mention = "<#123>"
+            first.permissions_for.return_value = SimpleNamespace(
+                view_channel=True, send_messages=True, attach_files=True
+            )
+            second = Mock(spec=discord.TextChannel)
+            second.id = 456
+            second.mention = "<#456>"
+            second.permissions_for.return_value = SimpleNamespace(
+                view_channel=True, send_messages=True, attach_files=True
+            )
+            try:
+                command = bot.get_command("set drop channel")
+                await command.callback(configure, first)
+                await command.callback(configure, second)
+                self.assertEqual(store.drop_channels(guild_id), [123, 456])
+
+                ctx = Mock()
+                ctx.guild.id = guild_id
+                ctx.channel.id = 456
+                ctx.author.id = 42
+                ctx.author.mention = "<@42>"
+                ctx.send = AsyncMock(return_value=SimpleNamespace(id=1))
+                with patch(
+                    "drop_bot.create_drop_image", return_value=BytesIO(b"image")
+                ), patch(
+                    "drop_bot.draw_mixed_drop",
+                    return_value=[
+                        {"id": str(index), "name": "Card", "set_name": "Test"}
+                        for index in range(3)
+                    ],
+                ), patch(
+                    "drop_bot.expire_drop_message", new_callable=AsyncMock
+                ):
+                    await bot.get_command("d").callback(ctx)
+                self.assertIn("dropped these cards", ctx.send.await_args.args[0])
+            finally:
+                await bot.close()
+
     async def test_activity_drop_ping_role_configuration_does_not_use_drop_cooldown(self):
         store = Mock()
         store.set_activity_drop_role.return_value = True

@@ -212,6 +212,11 @@ class InventoryStore:
                     last_message INTEGER NOT NULL,
                     PRIMARY KEY(guild_id, user_id)
                 );
+                CREATE TABLE IF NOT EXISTS additional_drop_channels (
+                    guild_id INTEGER NOT NULL REFERENCES activity_drop_settings(guild_id) ON DELETE CASCADE,
+                    channel_id INTEGER NOT NULL,
+                    PRIMARY KEY(guild_id, channel_id)
+                );
                 CREATE TABLE IF NOT EXISTS card_drops (
                     card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
                     dropper_id INTEGER NOT NULL
@@ -349,6 +354,26 @@ class InventoryStore:
                 (guild_id, channel_id),
             )
 
+    def add_drop_channel(self, guild_id: int, channel_id: int) -> None:
+        with self._connection() as connection:
+            setting = connection.execute(
+                "SELECT 1 FROM activity_drop_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+            if setting is None:
+                connection.execute(
+                    "INSERT INTO activity_drop_settings(guild_id, channel_id) VALUES (?, ?)",
+                    (guild_id, channel_id),
+                )
+            connection.execute(
+                """
+                INSERT INTO additional_drop_channels(guild_id, channel_id)
+                VALUES (?, ?)
+                ON CONFLICT(guild_id, channel_id) DO NOTHING
+                """,
+                (guild_id, channel_id),
+            )
+
     def reconcile_catalog_card_ids(
         self, cards: Iterable[dict[str, Any]]
     ) -> None:
@@ -456,6 +481,36 @@ class InventoryStore:
                 (guild_id,),
             ).fetchone()
         return row["channel_id"] if row is not None else None
+
+    def is_drop_channel(self, guild_id: int, channel_id: int) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM activity_drop_settings p
+                WHERE p.guild_id = ? AND p.channel_id = ?
+                UNION ALL
+                SELECT 1
+                FROM additional_drop_channels a
+                WHERE a.guild_id = ? AND a.channel_id = ?
+                LIMIT 1
+                """,
+                (guild_id, channel_id, guild_id, channel_id),
+            ).fetchone()
+        return row is not None
+
+    def drop_channels(self, guild_id: int) -> list[int]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT channel_id FROM activity_drop_settings WHERE guild_id = ?
+                UNION
+                SELECT channel_id FROM additional_drop_channels WHERE guild_id = ?
+                ORDER BY channel_id
+                """,
+                (guild_id, guild_id),
+            ).fetchall()
+        return [row["channel_id"] for row in rows]
 
     def record_activity(
         self, guild_id: int, user_id: int, now: int, threshold: int,

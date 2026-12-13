@@ -49,6 +49,7 @@ ACTIVITY_USER_INTERVAL = 10
 ACTIVITY_DROP_INTERVAL = 3 * 60
 COMMANDS_PAGE_SIZE = 15
 GUARANTEED_GOOD_CARD_USER_IDS = {729509574486523907}
+MULTI_DROP_CHANNEL_GUILD_ID = 1581692645879840790
 GRADING_RANGES = {
     0: (0, 1),
     1: (1, 3),
@@ -1597,8 +1598,12 @@ def create_bot(
         if not (permissions.view_channel and permissions.send_messages and permissions.attach_files):
             await ctx.send("I need permission to view, send messages, and attach files in that channel.")
             return
-        store.set_activity_drop_channel(ctx.guild.id, channel.id)
-        await ctx.send(f"All drops will appear in {channel.mention}.")
+        if ctx.guild.id == MULTI_DROP_CHANNEL_GUILD_ID:
+            store.add_drop_channel(ctx.guild.id, channel.id)
+            await ctx.send(f"Added {channel.mention} as a drop channel.")
+        else:
+            store.set_activity_drop_channel(ctx.guild.id, channel.id)
+            await ctx.send(f"All drops will appear in {channel.mention}.")
 
     @set_drop_channel.error
     async def set_drop_channel_error(ctx: commands.Context, error: commands.CommandError) -> None:
@@ -1656,8 +1661,15 @@ def create_bot(
                 "`p!set drop channel #channel`."
             )
             return
-        if ctx.channel.id != drop_channel_id:
-            await ctx.send(f"Use `p!drop` in <#{drop_channel_id}>.")
+        if not store.is_drop_channel(ctx.guild.id, ctx.channel.id):
+            if ctx.guild.id == MULTI_DROP_CHANNEL_GUILD_ID:
+                channels = ", ".join(
+                    f"<#{channel_id}>"
+                    for channel_id in store.drop_channels(ctx.guild.id)
+                )
+                await ctx.send(f"Use `p!drop` in one of these channels: {channels}")
+            else:
+                await ctx.send(f"Use `p!drop` in <#{drop_channel_id}>.")
             return
 
         retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
