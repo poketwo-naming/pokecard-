@@ -860,6 +860,79 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await bot.close()
 
+    async def test_graded_card_submission_offers_bribe_button(self):
+        cards = [{
+            "id": "card-1",
+            "name": "Pikachu",
+            "set_name": "Test",
+            "image_url": "https://cards/pikachu.png",
+        }] * 3
+        with tempfile.TemporaryDirectory() as directory:
+            store = InventoryStore(Path(directory) / "inventory.sqlite3")
+            store.initialize()
+            drop_id = store.create_drop(1, cards, expires_at=100, dropper_id=1)
+            card = store.claim_card(
+                drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+            )
+            store.set_user_items(42, pokedollars=1000)
+            store.add_sleeve(card["card_code"], now=10)
+            store.grade_card(
+                42, card["card_code"], 7, "Near Mint", "CERT123", "pd", now=20
+            )
+            store.set_user_items(42, pokedollars=1000)
+            bot = create_bot([{"name": "Test", "cards": cards}], store)
+            ctx = Mock()
+            ctx.author.id = 42
+            ctx.channel.id = 123
+            grader_message = SimpleNamespace(edit=AsyncMock())
+            ctx.send = AsyncMock(return_value=grader_message)
+            try:
+                with patch("drop_bot.asyncio.sleep", new_callable=AsyncMock):
+                    await bot.get_command("grade").callback(ctx)
+                    payment_view = grader_message.edit.await_args.kwargs["view"]
+                    payment = Mock()
+                    payment.user.id = 42
+                    payment.response.edit_message = AsyncMock()
+                    await payment_view.pay_pd.callback(payment)
+
+                await bot.get_command("add").callback(
+                    ctx, card["card_code"]
+                )
+                call = ctx.send.await_args
+                self.assertIn(
+                    "What am I supposed to do with this?", call.args
+                )
+                self.assertEqual(call.kwargs["view"].children[0].label, "Bribe")
+
+                bribe = Mock()
+                bribe.response.edit_message = AsyncMock()
+                bribe.message = SimpleNamespace(edit=AsyncMock())
+                with patch("drop_bot.asyncio.sleep", new_callable=AsyncMock), \
+                     patch(
+                         "drop_bot.create_graded_card_image",
+                         return_value=BytesIO(b"graded"),
+                     ):
+                    await call.kwargs["view"].on_bribe(bribe, 74)
+
+                bribe.response.edit_message.assert_awaited_once()
+                self.assertEqual(
+                    bribe.response.edit_message.await_args.kwargs["content"],
+                    "Hmmm... let me think.",
+                )
+                self.assertEqual(
+                    store.card_detail(card["card_code"])["grade"], 6
+                )
+                self.assertEqual(
+                    store.get_user_items(42)["pokedollars"], 926
+                )
+                bribe.message.edit.assert_awaited_once()
+                self.assertIn(
+                    "dropped to **6/10**",
+                    bribe.message.edit.await_args.kwargs["embeds"][0].description,
+                )
+            finally:
+                await bot.close()
+
     async def test_view_graded_card_uses_slab_and_grade_details(self):
         cards = [{
                 "id": "card-1",

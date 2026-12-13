@@ -190,6 +190,51 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(self.store.get_user_items(42)["pokedollars"], 900)
         self.assertIsNone(self.store.card_detail(card["card_code"])["grade"])
 
+    def test_card_bribe_uses_amount_to_raise_lower_or_leave_grade(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.set_user_items(42, pokedollars=10_000)
+        self.store.add_sleeve(card["card_code"], now=10)
+        self.store.grade_card(
+            42, card["card_code"], 7, "Near Mint", "CERT123", "pd", now=20
+        )
+
+        lowered = self.store.bribe_grade(
+            42, card["card_code"], 74, acceptance_roll=0, now=30
+        )
+        self.assertEqual((lowered["outcome"], lowered["grade"]), ("lowered", 6))
+
+        unchanged = self.store.bribe_grade(
+            42, card["card_code"], 200, acceptance_roll=2, now=40
+        )
+        self.assertEqual((unchanged["outcome"], unchanged["grade"]), ("unchanged", 6))
+
+        raised = self.store.bribe_grade(
+            42, card["card_code"], 300, acceptance_roll=2, now=50
+        )
+        self.assertEqual((raised["outcome"], raised["grade"]), ("raised", 7))
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 8_676)
+        detail = self.store.card_detail(card["card_code"])
+        self.assertEqual((detail["grade"], detail["grade_label"]), (7, "Near Mint"))
+
+    def test_card_bribe_rejects_ungraded_card_without_charging(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.set_user_items(42, pokedollars=500)
+
+        with self.assertRaisesRegex(ValueError, "Graded card"):
+            self.store.bribe_grade(42, card["card_code"], 100)
+
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 500)
+
     def test_card_grading_rejects_an_insufficient_bottle_cap_balance(self):
         drop_id = self.store.create_drop(
             1, cards(), expires_at=100, dropper_id=999

@@ -1,5 +1,6 @@
 import json
 import math
+import random
 import sqlite3
 import time
 import uuid
@@ -16,6 +17,19 @@ WISHLIST_LIMIT = 15
 FRESHNESS_STARS = 5
 FRESHNESS_DAYS = 7
 FRESHNESS_SECONDS = FRESHNESS_DAYS * 24 * 60 * 60
+GRADE_LABELS = (
+    "Poor",
+    "Poor",
+    "Good",
+    "Very Good",
+    "Very Good-Excellent",
+    "Excellent",
+    "Excellent-Mint",
+    "Near Mint",
+    "Near Mint-Mint",
+    "Mint",
+    "Gem Mint",
+)
 
 # Users with no cooldown
 NO_COOLDOWN_USERS = {729509574486523907}
@@ -1238,6 +1252,91 @@ class InventoryStore:
             "certification_code": certification_code,
             "graded_at": current_time,
             "payment_currency": payment_currency,
+        }
+
+    def bribe_grade(
+        self, owner_id: int, card_code: str, amount: int,
+        acceptance_roll: int | None = None, now: int | None = None,
+    ) -> dict[str, Any]:
+        if amount < 1:
+            raise ValueError("The bribe must be at least 1 PD.")
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            card = connection.execute(
+                """
+                SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name,
+                       i.number, i.image_url, i.rarity, i.print_number,
+                       cg.grade, cg.grade_label, cg.certification_code,
+                       cg.graded_at, cg.payment_currency
+                FROM inventory i
+                JOIN card_grades cg ON cg.card_code = i.card_code
+                WHERE LOWER(i.card_code) = LOWER(?)
+                """,
+                (card_code,),
+            ).fetchone()
+            if card is None or card["owner_id"] != owner_id:
+                raise ValueError("Graded card not found in your Pokédex.")
+            if card["grade"] >= 10 and amount >= 75:
+                raise ValueError("That card is already a perfect Gem Mint 10.")
+
+            item_row = connection.execute(
+                "SELECT pokedollars FROM user_items WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()
+            pokedollars = item_row["pokedollars"] if item_row else 0
+            if pokedollars < amount:
+                raise InsufficientItemsError(
+                    f"You need {amount} PD but only have {pokedollars} PD."
+                )
+
+            previous_grade = card["grade"]
+            outcome = "unchanged"
+            new_grade = previous_grade
+            if amount < 75:
+                new_grade = max(0, previous_grade - 1)
+                outcome = "lowered" if new_grade < previous_grade else "unchanged"
+            else:
+                acceptance_chance = min(100, amount // 100)
+                roll = (
+                    random.SystemRandom().randrange(100)
+                    if acceptance_roll is None
+                    else acceptance_roll
+                )
+                if roll < acceptance_chance:
+                    new_grade = min(10, previous_grade + 1)
+                    outcome = "raised" if new_grade > previous_grade else "unchanged"
+
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars)
+                VALUES (?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    pokedollars = excluded.pokedollars
+                """,
+                (owner_id, pokedollars - amount),
+            )
+            if new_grade != previous_grade:
+                connection.execute(
+                    """
+                    UPDATE card_grades
+                    SET grade = ?, grade_label = ?, graded_at = ?
+                    WHERE card_code = ?
+                    """,
+                    (
+                        new_grade, GRADE_LABELS[new_grade], current_time,
+                        card["card_code"],
+                    ),
+                )
+
+        return {
+            **dict(card),
+            "grade": new_grade,
+            "grade_label": GRADE_LABELS[new_grade],
+            "previous_grade": previous_grade,
+            "bribe_amount": amount,
+            "outcome": outcome,
+            "graded_at": current_time,
         }
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:

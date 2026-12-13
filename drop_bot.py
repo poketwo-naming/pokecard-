@@ -20,6 +20,7 @@ from drop_image import create_drop_image
 from grade_image import create_graded_card_image
 from drop_logic import RARITY_WEIGHTS, choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
 from inventory_store import (
+    GRADE_LABELS,
     CardAlreadyClaimedError,
     CardClaimCooldownError,
     ClaimContestClosedError,
@@ -377,6 +378,59 @@ class GradeAgainView(discord.ui.View):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
         await self.on_no(interaction)
+
+
+class GradeBribeView(discord.ui.View):
+    def __init__(
+        self,
+        owner_id: int,
+        on_bribe: Callable[[discord.Interaction, int], Awaitable[None]],
+    ):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.on_bribe = on_bribe
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the card owner can bribe Larry.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Bribe", style=discord.ButtonStyle.danger)
+    async def bribe(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await interaction.response.send_modal(GradeBribeModal(self.on_bribe))
+
+
+class GradeBribeModal(discord.ui.Modal, title="Bribe Larry"):
+    def __init__(
+        self,
+        on_bribe: Callable[[discord.Interaction, int], Awaitable[None]],
+    ):
+        super().__init__(timeout=180)
+        self.on_bribe = on_bribe
+        self.amount = discord.ui.TextInput(
+            label="How many Pokédollars?",
+            placeholder="75 PD is the minimum safe bribe",
+            min_length=1,
+            max_length=8,
+            required=True,
+        )
+        self.add_item(self.amount)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            amount = int(str(self.amount.value))
+        except ValueError:
+            await interaction.response.send_message(
+                "Enter a whole number of Pokédollars.", ephemeral=True
+            )
+            return
+        await self.on_bribe(interaction, amount)
 
 
 class WishlistView(discord.ui.View):
@@ -1225,7 +1279,113 @@ def create_bot(
             await ctx.send("Card not found in your Pokédex.")
             return
         if detail.get("grade") is not None:
-            await ctx.send("That card has already been graded.")
+            if detail["grade"] >= 10:
+                await ctx.send(
+                    "What am I supposed to do with this? It's already a perfect 10."
+                )
+                return
+
+            async def bribe_card(
+                interaction: discord.Interaction, amount: int
+            ) -> None:
+                try:
+                    items = store.get_user_items(ctx.author.id)
+                    if items["pokedollars"] < amount:
+                        raise InsufficientItemsError(
+                            f"You need {amount} PD but only have "
+                            f"{items['pokedollars']} PD."
+                        )
+                    await interaction.response.edit_message(
+                        content="Hmmm... let me think.",
+                        attachments=[
+                            discord.File(
+                                GRADER_NEUTRAL_PATH, filename="grader.png"
+                            )
+                        ],
+                        embeds=[],
+                        view=None,
+                    )
+                except (InsufficientItemsError, ValueError) as error:
+                    await interaction.response.send_message(
+                        str(error), ephemeral=True
+                    )
+                    return
+
+                await asyncio.sleep(5)
+                try:
+                    result = store.bribe_grade(
+                        ctx.author.id, detail["card_code"], amount
+                    )
+                    graded_image = await asyncio.to_thread(
+                        create_graded_card_image, result
+                    )
+                except (
+                    InsufficientItemsError, OSError, ValueError,
+                    requests.RequestException,
+                ) as error:
+                    if interaction.message is not None:
+                        await interaction.message.edit(
+                            content=str(error), attachments=[], embeds=[], view=None
+                        )
+                    return
+
+                if result["outcome"] == "raised":
+                    description = (
+                        f"Larry accepted your **{amount} PD** bribe. "
+                        f"The grade increased to **{result['grade']}/10**."
+                    )
+                    color = discord.Color.green()
+                elif result["outcome"] == "lowered":
+                    description = (
+                        f"Larry did not appreciate that **{amount} PD**. "
+                        f"The grade dropped to **{result['grade']}/10**."
+                    )
+                    color = discord.Color.red()
+                else:
+                    description = (
+                        f"Larry took your **{amount} PD**, but the grade stayed "
+                        f"at **{result['grade']}/10**."
+                    )
+                    color = discord.Color.gold()
+                embed = discord.Embed(
+                    title=f"{result['name']} · Grade {result['grade']}",
+                    description=description,
+                    color=color,
+                )
+                embed.set_image(url="attachment://graded-card.png")
+                embed.add_field(
+                    name="Grade",
+                    value=(
+                        f"{result['previous_grade']}/10 → "
+                        f"**{result['grade']}/10**"
+                    ),
+                    inline=True,
+                )
+                embed.add_field(
+                    name="Grade Label", value=result["grade_label"], inline=True
+                )
+                embed.add_field(
+                    name="Certification",
+                    value=f"`{result['certification_code']}`",
+                    inline=False,
+                )
+                if interaction.message is not None:
+                    await interaction.message.edit(
+                        content="Here is your card.",
+                        attachments=[
+                            discord.File(
+                                graded_image, filename="graded-card.png"
+                            )
+                        ],
+                        embeds=[embed],
+                        view=None,
+                    )
+
+            await ctx.send(
+                "What am I supposed to do with this?",
+                file=discord.File(GRADER_COMPLETE_PATH, filename="grader.png"),
+                view=GradeBribeView(ctx.author.id, bribe_card),
+            )
             return
         if not detail["has_sleeve"]:
             await ctx.send(
@@ -1236,19 +1396,7 @@ def create_bot(
 
         minimum_grade, maximum_grade = grading_range(detail["freshness_stars"])
         grade = random.randint(minimum_grade, maximum_grade)
-        labels = {
-            0: "Poor",
-            1: "Poor",
-            2: "Good",
-            3: "Very Good",
-            4: "Very Good-Excellent",
-            5: "Excellent",
-            6: "Excellent-Mint",
-            7: "Near Mint",
-            8: "Near Mint-Mint",
-            9: "Mint",
-            10: "Gem Mint",
-        }
+        labels = GRADE_LABELS
         certification_code = uuid.uuid4().hex[:10].upper()
         graded_card = {
             **detail,
