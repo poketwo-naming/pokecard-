@@ -238,6 +238,14 @@ class InventoryStore:
                     has_sleeve INTEGER NOT NULL DEFAULT 0,
                     preserved_freshness INTEGER NOT NULL DEFAULT 5
                 );
+                CREATE TABLE IF NOT EXISTS card_grades (
+                    card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
+                    grade INTEGER NOT NULL CHECK(grade BETWEEN 0 AND 10),
+                    grade_label TEXT NOT NULL,
+                    certification_code TEXT NOT NULL UNIQUE,
+                    graded_at INTEGER NOT NULL,
+                    payment_currency TEXT NOT NULL CHECK(payment_currency IN ('pd', 'gbc'))
+                );
                 CREATE TABLE IF NOT EXISTS trades (
                     trade_id TEXT PRIMARY KEY,
                     initiator_id INTEGER NOT NULL,
@@ -1041,13 +1049,15 @@ class InventoryStore:
             row = connection.execute(
                 """
                 SELECT i.card_code, i.owner_id, i.card_id, i.name, i.set_name, i.number,
-                       i.image_url, i.print_number, i.claimed_at, cd.dropper_id,
+                       i.image_url, i.rarity, i.print_number, i.claimed_at, cd.dropper_id,
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count,
-                       COALESCE(cs.has_sleeve, 0) AS has_sleeve
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve,
+                       cg.grade, cg.grade_label, cg.certification_code, cg.graded_at
                 FROM inventory i
                 LEFT JOIN card_drops cd ON cd.card_code = i.card_code
                 LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
+                LEFT JOIN card_grades cg ON cg.card_code = i.card_code
                 WHERE LOWER(i.card_code) = LOWER(?)
                 """,
                 (card_code,),
@@ -1057,6 +1067,91 @@ class InventoryStore:
         result = dict(row)
         result["freshness_stars"] = self.card_freshness(result["card_code"], current_time)
         return result
+
+    def grade_card(
+        self, owner_id: int, card_code: str, grade: int, grade_label: str,
+        certification_code: str, payment_currency: str,
+        now: int | None = None,
+    ) -> dict[str, Any]:
+        if payment_currency not in {"pd", "gbc"}:
+            raise ValueError("Choose Pokédollars or a Golden Bottle Cap.")
+        if grade not in range(11):
+            raise ValueError("A grade must be between 0 and 10.")
+
+        current_time = int(time.time()) if now is None else now
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            card = connection.execute(
+                """
+                SELECT card_code, owner_id, card_id, name, set_name, number,
+                       image_url, rarity, print_number, claimed_at
+                FROM inventory
+                WHERE LOWER(card_code) = LOWER(?)
+                """,
+                (card_code,),
+            ).fetchone()
+            if card is None or card["owner_id"] != owner_id:
+                raise ValueError("Card not found in your Pokédex.")
+            if connection.execute(
+                "SELECT 1 FROM card_grades WHERE card_code = ?",
+                (card["card_code"],),
+            ).fetchone():
+                raise ValueError("That card has already been graded.")
+
+            item_row = connection.execute(
+                """
+                SELECT pokedollars, golden_bottle_caps
+                FROM user_items WHERE owner_id = ?
+                """,
+                (owner_id,),
+            ).fetchone()
+            pokedollars = item_row["pokedollars"] if item_row else 0
+            bottle_caps = item_row["golden_bottle_caps"] if item_row else 0
+            if payment_currency == "pd":
+                if pokedollars < 750:
+                    raise InsufficientItemsError(
+                        f"You need 750 PD but only have {pokedollars} PD."
+                    )
+                pokedollars -= 750
+            else:
+                if bottle_caps < 1:
+                    raise InsufficientItemsError(
+                        "You need 1 Golden Bottle Cap to grade this card."
+                    )
+                bottle_caps -= 1
+
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars, golden_bottle_caps)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    pokedollars = excluded.pokedollars,
+                    golden_bottle_caps = excluded.golden_bottle_caps
+                """,
+                (owner_id, pokedollars, bottle_caps),
+            )
+            connection.execute(
+                """
+                INSERT INTO card_grades(
+                    card_code, grade, grade_label, certification_code,
+                    graded_at, payment_currency
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    card["card_code"], grade, grade_label, certification_code,
+                    current_time, payment_currency,
+                ),
+            )
+
+        return {
+            **dict(card),
+            "grade": grade,
+            "grade_label": grade_label,
+            "certification_code": certification_code,
+            "graded_at": current_time,
+            "payment_currency": payment_currency,
+        }
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
         with self._connection() as connection:

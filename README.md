@@ -93,6 +93,11 @@ copies; releasing a copy closes gaps so the remaining copies remain numbered
 consecutively.
 The number after `♡` is how many users have that exact card on their wishlists,
 not the number of copies owned.
+Start an interactive grading session with `p!grade`. Choose to pay either
+750 PD or 1 Golden Bottle Cap, then submit an owned card with
+`p!add <cardcode>`. The bot grades and encapsulates the card, saves a permanent
+grade and certification code, and asks whether to grade another card.
+
 Use `p!wishlist add <Pokémon name>` (or `p!wl add`) to add a wishlist card.
 Include its collector number, such as `p!wl add Pikachu 104/495`, to narrow the
 results to the requested print.

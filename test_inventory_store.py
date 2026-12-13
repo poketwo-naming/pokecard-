@@ -136,6 +136,46 @@ class InventoryStoreTests(unittest.TestCase):
         self.assertEqual(restarted.activity_drop_role(1), 42)
         self.assertIsNone(restarted.activity_drop_role(2))
 
+    def test_card_grading_charges_payment_once_and_persists(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+        self.store.set_user_items(42, pokedollars=900)
+
+        graded = self.store.grade_card(
+            42, card["card_code"], 10, "Gem Mint", "CERT123", "pd", now=20
+        )
+
+        self.assertEqual(graded["grade"], 10)
+        self.assertEqual(self.store.get_user_items(42)["pokedollars"], 150)
+        restarted = InventoryStore(self.store.path)
+        restarted.initialize()
+        detail = restarted.card_detail(card["card_code"])
+        self.assertEqual(detail["grade_label"], "Gem Mint")
+        self.assertEqual(detail["certification_code"], "CERT123")
+        with self.assertRaisesRegex(ValueError, "already been graded"):
+            restarted.grade_card(
+                42, card["card_code"], 9, "Mint", "CERT456", "pd", now=30
+            )
+
+    def test_card_grading_rejects_an_insufficient_bottle_cap_balance(self):
+        drop_id = self.store.create_drop(
+            1, cards(), expires_at=100, dropper_id=999
+        )
+        card = self.store.claim_card(
+            drop_id, 0, owner_id=42, now=10, cooldown_seconds=0
+        )
+
+        with self.assertRaisesRegex(InsufficientItemsError, "Golden Bottle Cap"):
+            self.store.grade_card(
+                42, card["card_code"], 9, "Mint", "CERT123", "gbc", now=20
+            )
+
+        self.assertIsNone(self.store.card_detail(card["card_code"])["grade"])
+
     def test_each_copy_gets_a_unique_code_and_claims_persist(self):
         first_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)
         second_drop = self.store.create_drop(1, cards(), expires_at=100, dropper_id=999)

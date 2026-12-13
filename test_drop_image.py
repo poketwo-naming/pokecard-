@@ -4,6 +4,9 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
+from grade_image import HEIGHT as GRADED_HEIGHT
+from grade_image import WIDTH as GRADED_WIDTH
+from grade_image import create_graded_card_image
 from drop_image import (
     CARD_SIZE,
     GAP,
@@ -20,6 +23,31 @@ def image_bytes(color: tuple[int, int, int]) -> bytes:
 
 
 class DropImageTests(unittest.TestCase):
+    @patch("grade_image.requests.get")
+    def test_graded_card_image_contains_a_portrait_card_in_a_slab(self, get):
+        response = Mock()
+        response.status_code = 200
+        response.content = image_bytes((60, 100, 180))
+        get.return_value = response
+
+        result = create_graded_card_image(
+            {
+                "name": "Pikachu",
+                "set_name": "Test Set",
+                "rarity": "Rare",
+                "image_url": "https://cards/pikachu.png",
+                "print_number": 4,
+                "card_code": "CARD123",
+                "grade": 10,
+                "grade_label": "Gem Mint",
+                "certification_code": "CERT123",
+            }
+        )
+
+        with Image.open(result) as image:
+            self.assertEqual(image.size, (GRADED_WIDTH, GRADED_HEIGHT))
+            self.assertEqual(image.mode, "RGBA")
+
     @patch("drop_image.requests.get")
     def test_composes_three_cards_in_a_single_horizontal_image(self, get):
         colors = [(200, 20, 20), (20, 200, 20), (20, 20, 200)]

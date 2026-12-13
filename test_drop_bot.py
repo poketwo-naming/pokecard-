@@ -22,6 +22,7 @@ from drop_bot import (
     create_commands_embed,
     create_inventory_embed,
     expire_drop_message,
+    grading_range,
     load_drop_data,
     parse_market_price,
     select_drop_set,
@@ -50,6 +51,14 @@ class DropCommandTests(unittest.TestCase):
             parse_market_price(["2", "Golden", "Bottle", "Caps"]),
             ("gbc", 2),
         )
+
+    def test_grading_ranges_are_based_on_freshness_stars(self):
+        self.assertEqual(grading_range(0), (0, 1))
+        self.assertEqual(grading_range(1), (1, 3))
+        self.assertEqual(grading_range(2), (2, 5))
+        self.assertEqual(grading_range(3), (4, 7))
+        self.assertEqual(grading_range(4), (6, 9))
+        self.assertEqual(grading_range(5), (8, 10))
 
     def test_load_drop_data_excludes_logo_entries(self):
         data = {
@@ -629,6 +638,71 @@ class DropCommandAsyncTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("drop", store.get_user_cooldowns(42))
             finally:
                 await bot.close()
+
+    async def test_grade_flow_accepts_card_through_add_command(self):
+            cards = [
+                {
+                    "id": str(index),
+                    "name": f"Card {index}",
+                    "set_name": "Test",
+                    "image_url": "https://cards.example/test.png",
+                    "rarity": "Rare",
+                }
+                for index in range(3)
+            ]
+            with tempfile.TemporaryDirectory() as directory:
+                store = InventoryStore(Path(directory) / "inventory.sqlite3")
+                store.initialize()
+                claimed_at = int(time.time())
+                drop_id = store.create_drop(
+                    1, cards, expires_at=claimed_at + 100, dropper_id=1
+                )
+                card = store.claim_card(
+                    drop_id, 0, owner_id=42, now=claimed_at, cooldown_seconds=0
+                )
+                store.set_user_items(42, pokedollars=1000)
+                bot = create_bot([{"name": "Test", "cards": cards}], store)
+                ctx = Mock()
+                ctx.author.id = 42
+                ctx.author.mention = "<@42>"
+                ctx.channel.id = 123
+                ctx.send = AsyncMock()
+                grader_message = SimpleNamespace(edit=AsyncMock())
+                result_message = SimpleNamespace()
+                ctx.send.side_effect = [grader_message, result_message]
+                try:
+                    with patch("drop_bot.asyncio.sleep", new_callable=AsyncMock), \
+                         patch(
+                             "drop_bot.create_graded_card_image",
+                             return_value=BytesIO(b"graded"),
+                         ), \
+                         patch("drop_bot.random.randint", return_value=10) as randint:
+                        await bot.get_command("grade").callback(ctx)
+                        payment_view = grader_message.edit.await_args.kwargs["view"]
+                        interaction = Mock()
+                        interaction.response.edit_message = AsyncMock()
+                        interaction.user.id = 42
+                        await payment_view.pay_pd.callback(interaction)
+
+                        await bot.get_command("add").callback(
+                            ctx, card["card_code"]
+                        )
+
+                    randint.assert_called_once_with(8, 10)
+                    self.assertEqual(store.get_user_items(42)["pokedollars"], 250)
+                    graded = store.card_detail(card["card_code"])
+                    self.assertEqual((graded["grade"], graded["grade_label"]), (10, "Gem Mint"))
+                    final_call = ctx.send.await_args_list[-1]
+                    self.assertEqual(
+                        final_call.kwargs["embed"].title,
+                        "Card 0 · Grade 10",
+                    )
+                    self.assertIn(
+                        "Certification",
+                        [field.name for field in final_call.kwargs["embed"].fields],
+                    )
+                finally:
+                    await bot.close()
 
     async def test_failed_activity_image_retries_without_consuming_progress(self):
         cards = [{"id": str(i), "name": "Card", "set_name": "Test"} for i in range(3)]

@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 import re
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -16,6 +17,7 @@ import requests
 from discord.ext import commands
 
 from drop_image import create_drop_image
+from grade_image import create_graded_card_image
 from drop_logic import RARITY_WEIGHTS, choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
 from inventory_store import (
     CardAlreadyClaimedError,
@@ -47,7 +49,24 @@ ACTIVITY_USER_INTERVAL = 10
 ACTIVITY_DROP_INTERVAL = 3 * 60
 COMMANDS_PAGE_SIZE = 15
 GUARANTEED_GOOD_CARD_USER_IDS = {729509574486523907}
+GRADING_RANGES = {
+    0: (0, 1),
+    1: (1, 3),
+    2: (2, 5),
+    3: (4, 7),
+    4: (6, 9),
+    5: (8, 10),
+}
+GRADER_NEUTRAL_PATH = Path(__file__).with_name("assets") / "grader_neutral.png"
+GRADER_EXAMINING_PATH = Path(__file__).with_name("assets") / "grader_examining.png"
 logger = logging.getLogger(__name__)
+
+
+def grading_range(freshness_stars: int) -> tuple[int, int]:
+    try:
+        return GRADING_RANGES[freshness_stars]
+    except KeyError as error:
+        raise ValueError("Freshness stars must be between 0 and 5.") from error
 
 
 def create_inventory_embed(
@@ -284,6 +303,73 @@ class CommandsPaginationView(discord.ui.View):
 
     async def next_page(self, interaction: discord.Interaction) -> None:
         await self.change_page(interaction, 1)
+
+
+class GradePaymentView(discord.ui.View):
+    def __init__(
+        self,
+        owner_id: int,
+        on_payment: Callable[[discord.Interaction, str], Awaitable[None]],
+    ):
+        super().__init__(timeout=300)
+        self.owner_id = owner_id
+        self.on_payment = on_payment
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person who started this grading can choose payment.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Pay 750 PD", style=discord.ButtonStyle.success)
+    async def pay_pd(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.on_payment(interaction, "pd")
+
+    @discord.ui.button(label="Pay 1 GBC", style=discord.ButtonStyle.primary)
+    async def pay_gbc(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.on_payment(interaction, "gbc")
+
+
+class GradeAgainView(discord.ui.View):
+    def __init__(
+        self,
+        owner_id: int,
+        on_yes: Callable[[discord.Interaction], Awaitable[None]],
+        on_no: Callable[[discord.Interaction], Awaitable[None]],
+    ):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.on_yes = on_yes
+        self.on_no = on_no
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "Only the person whose card was graded can answer.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Yes", style=discord.ButtonStyle.success)
+    async def yes(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await interaction.response.edit_message(view=None)
+        await self.on_yes(interaction)
+
+    @discord.ui.button(label="No", style=discord.ButtonStyle.secondary)
+    async def no(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.on_no(interaction)
 
 
 class WishlistView(discord.ui.View):
@@ -873,6 +959,7 @@ def create_bot(
     restored_drop_ids: set[str] = set()
     expiry_tasks: set[asyncio.Task[None]] = set()
     activity_locks: dict[int, asyncio.Lock] = {}
+    grade_sessions: dict[tuple[int, int], dict[str, Any]] = {}
 
     def schedule_expiry(
         drop_id: str,
@@ -955,6 +1042,201 @@ def create_bot(
         store.set_drop_message(drop_id, message.id, expires_at)
         schedule_expiry(drop_id, message, expires_at, view)
         return True
+
+    def grade_embed(
+        stage: str, payment_currency: str | None = None,
+    ) -> tuple[discord.Embed, discord.Embed]:
+        portrait = discord.Embed(color=discord.Color.dark_grey())
+        portrait.set_image(url="attachment://grader.png")
+        details = discord.Embed(
+            title="PokéCard Grading Service",
+            color=discord.Color.red(),
+        )
+        if stage == "welcome":
+            details.description = (
+                "Choose your payment method, then submit your card with "
+                "`p!add <cardcode>`."
+            )
+            details.add_field(name="Pokédollars", value="750 PD", inline=True)
+            details.add_field(name="Golden Bottle Caps", value="1 GBC", inline=True)
+        elif stage == "payment":
+            payment = "750 PD" if payment_currency == "pd" else "1 GBC"
+            details.description = (
+                f"Payment selected: **{payment}**.\n"
+                "Now show me the card: `p!add <cardcode>`"
+            )
+        elif stage == "examining":
+            details.description = "The card is being inspected."
+            details.set_footer(text="This may take a moment...")
+        else:
+            details.description = stage
+        return portrait, details
+
+    async def begin_grade_session(
+        ctx: commands.Context,
+    ) -> None:
+        key = (ctx.author.id, ctx.channel.id)
+
+        async def choose_payment(
+            interaction: discord.Interaction, currency: str
+        ) -> None:
+            session = grade_sessions.get(key)
+            if session is None or session["state"] != "awaiting_payment":
+                await interaction.response.send_message(
+                    "This grading session is no longer active.",
+                    ephemeral=True,
+                )
+                return
+            session["payment_currency"] = currency
+            session["state"] = "awaiting_card"
+            portrait, details = grade_embed("payment", currency)
+            await interaction.response.edit_message(
+                content="So, show me your card.",
+                embeds=[portrait, details],
+                view=None,
+            )
+
+        session = {
+            "state": "welcome",
+            "payment_currency": None,
+            "message": None,
+            "context": ctx,
+        }
+        grade_sessions[key] = session
+        portrait, details = grade_embed("welcome")
+        message = await ctx.send(
+            content="So you came here to grade your cards?",
+            file=discord.File(GRADER_NEUTRAL_PATH, filename="grader.png"),
+            embeds=[portrait, details],
+        )
+        session["message"] = message
+        await asyncio.sleep(3)
+        if grade_sessions.get(key) is not session or session["state"] != "welcome":
+            return
+        session["state"] = "awaiting_payment"
+        await message.edit(
+            content="So, show me your card. It will be 750 PD or 1 GBC.",
+            embeds=[portrait, details],
+            view=GradePaymentView(ctx.author.id, choose_payment),
+        )
+
+    async def submit_grade_card(
+        ctx: commands.Context, card_code: str,
+    ) -> None:
+        key = (ctx.author.id, ctx.channel.id)
+        session = grade_sessions.get(key)
+        if session is None:
+            return
+        if session["state"] != "awaiting_card":
+            if session["state"] == "awaiting_payment":
+                await ctx.send("Choose a payment method first.")
+            else:
+                await ctx.send("Please wait until the grader asks for your card.")
+            return
+
+        detail = store.card_detail(card_code)
+        if detail is None or detail["owner_id"] != ctx.author.id:
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        if detail.get("grade") is not None:
+            await ctx.send("That card has already been graded.")
+            return
+
+        minimum_grade, maximum_grade = grading_range(detail["freshness_stars"])
+        grade = random.randint(minimum_grade, maximum_grade)
+        labels = {
+            0: "Poor",
+            1: "Poor",
+            2: "Good",
+            3: "Very Good",
+            4: "Very Good-Excellent",
+            5: "Excellent",
+            6: "Excellent-Mint",
+            7: "Near Mint",
+            8: "Near Mint-Mint",
+            9: "Mint",
+            10: "Gem Mint",
+        }
+        certification_code = uuid.uuid4().hex[:10].upper()
+        graded_card = {
+            **detail,
+            "grade": grade,
+            "grade_label": labels[grade],
+            "certification_code": certification_code,
+        }
+        try:
+            graded_image = await asyncio.to_thread(
+                create_graded_card_image, graded_card
+            )
+            graded = store.grade_card(
+                ctx.author.id,
+                card_code,
+                grade,
+                labels[grade],
+                certification_code,
+                session["payment_currency"],
+            )
+        except (InsufficientItemsError, OSError, ValueError, requests.RequestException) as error:
+            await ctx.send(str(error))
+            return
+
+        session["state"] = "grading"
+        portrait, details = grade_embed("examining")
+        grader_message = session["message"]
+        if grader_message is not None:
+            await grader_message.edit(
+                content="Hmm, let's see...",
+                attachments=[
+                    discord.File(GRADER_EXAMINING_PATH, filename="grader.png")
+                ],
+                embeds=[portrait, details],
+                view=None,
+            )
+        await asyncio.sleep(7)
+        if grade_sessions.get(key) is not session:
+            return
+        session["state"] = "complete"
+        if grader_message is not None:
+            await grader_message.edit(
+                content="Here is your card.",
+                embeds=[portrait, details],
+            )
+
+        async def grade_another(interaction: discord.Interaction) -> None:
+            await begin_grade_session(ctx)
+
+        async def end_grading(interaction: discord.Interaction) -> None:
+            if grade_sessions.get(key) is session:
+                grade_sessions.pop(key)
+            await interaction.response.edit_message(
+                content="Goodbye. Come back whenever you have another card.",
+                view=None,
+            )
+
+        result = discord.Embed(
+            title=f"{graded['name']} · Grade {graded['grade']}",
+            description=(
+                f"**{graded['grade_label']}**\n"
+                "Do you wish to grade another card?"
+            ),
+            color=discord.Color.red(),
+        )
+        result.set_image(url="attachment://graded-card.png")
+        result.add_field(name="Pokémon / Name", value=graded["name"], inline=True)
+        result.add_field(name="Series", value=graded["set_name"], inline=True)
+        result.add_field(name="Print", value=f"#{graded['print_number']}", inline=True)
+        result.add_field(name="Rarity", value=graded.get("rarity") or "Unknown", inline=True)
+        result.add_field(name="Card Code", value=f"`{graded['card_code']}`", inline=True)
+        result.add_field(
+            name="Certification",
+            value=f"`{graded['certification_code']}`",
+            inline=True,
+        )
+        await ctx.send(
+            file=discord.File(graded_image, filename="graded-card.png"),
+            embed=result,
+            view=GradeAgainView(ctx.author.id, grade_another, end_grading),
+        )
 
     @bot.event
     async def on_message(message: discord.Message) -> None:
@@ -1592,11 +1874,22 @@ def create_bot(
         embed.add_field(name="New Balance", value=f"💰 {new_pd} PD", inline=False)
         await ctx.send(embed=embed)
 
+    @bot.command(name="grade")
+    async def grade_card_command(ctx: commands.Context) -> None:
+        """Start the interactive card grading service."""
+        await begin_grade_session(ctx)
+
     @bot.command(name="add")
     async def add_item(
         ctx: commands.Context, item_type: str, *arguments: str
     ) -> None:
         """Add an item to a card."""
+        if not arguments and (
+            ctx.author.id, ctx.channel.id
+        ) in grade_sessions:
+            await submit_grade_card(ctx, item_type)
+            return
+
         if item_type.lower() == "market":
             if len(arguments) < 2:
                 await ctx.send(
