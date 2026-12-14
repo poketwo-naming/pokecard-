@@ -1750,7 +1750,7 @@ def create_bot(
         category: str | None = None
         query: str | None = None
         order = "time"
-        filters: dict[str, Any] = {}
+        filters: dict[str, Any] = {"names": [], "sets": [], "pokemon": []}
         order_match = re.search(
             r"(?:^|\s)ordered\s+(rarity|time|wishlist|set|alphabetic)\s*$",
             arguments,
@@ -1776,14 +1776,14 @@ def create_bot(
                 )
                 value = arguments[value_start:value_end].strip()
                 if flag in {"n", "name"}:
-                    category = "n"
-                    query = value
+                    if value:
+                        filters["names"].append(value)
                 elif flag in {"s", "set"}:
-                    category = "s"
-                    query = value
+                    if value:
+                        filters["sets"].append(value)
                 elif flag in {"p", "pokemon"}:
-                    category = "p"
-                    query = value
+                    if value:
+                        filters["pokemon"].append(value)
                 elif flag in {"sl", "sleeved", "sleeve"}:
                     filters["sleeved"] = True
                     category = "sl" if category is None else category
@@ -1791,7 +1791,7 @@ def create_bot(
                     filters["graded"] = True
                     category = "graded" if category is None else category
                 elif flag in rarity_names:
-                    filters["rarity"] = flag
+                    filters.setdefault("rarities", []).append(flag)
                 elif flag == "page":
                     try:
                         page = int(value)

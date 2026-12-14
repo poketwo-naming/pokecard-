@@ -886,8 +886,10 @@ class InventoryStore:
     ) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
+        rarity_values: list[str] | None = None
         if filters:
             rarity = filters.get("rarity", rarity)
+            rarity_values = filters.get("rarities")
             sleeved = bool(filters.get("sleeved", sleeved))
             graded = bool(filters.get("graded", graded))
         allowed_categories = {
@@ -912,30 +914,48 @@ class InventoryStore:
         if category in rarity_categories:
             rarity = category
             category = None
-        if category == "sl" or sleeved:
-            condition = (
-                "AND EXISTS ("
-                "SELECT 1 FROM card_sleeves cs "
-                "WHERE cs.card_code = i.card_code AND cs.has_sleeve = 1"
-                ")"
+        conditions: list[str] = []
+        filter_values_list: list[Any] = []
+        if sleeved or category == "sl":
+            conditions.append(
+                "EXISTS (SELECT 1 FROM card_sleeves cs "
+                "WHERE cs.card_code = i.card_code AND cs.has_sleeve = 1)"
             )
-        elif category == "graded" or graded:
-            condition = (
-                "AND EXISTS ("
-                "SELECT 1 FROM card_grades cg "
-                "WHERE cg.card_code = i.card_code"
-                ")"
+        if graded or category == "graded":
+            conditions.append(
+                "EXISTS (SELECT 1 FROM card_grades cg "
+                "WHERE cg.card_code = i.card_code)"
             )
-        elif category is not None:
+
+        if filters:
+            def add_multi_column_filter(column: str, values: list[str]) -> None:
+                clauses = []
+                for value in values:
+                    escaped = (
+                        str(value).replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                    )
+                    clauses.append(f"{column} LIKE ? ESCAPE '\\'")
+                    filter_values_list.append(f"%{escaped}%")
+                if clauses:
+                    conditions.append("(" + " OR ".join(clauses) + ")")
+
+            add_multi_column_filter("i.name", filters.get("names", []))
+            add_multi_column_filter("i.set_name", filters.get("sets", []))
+            add_multi_column_filter("i.name", filters.get("pokemon", []))
+        elif category is not None and category not in {"sl", "graded"}:
             escaped_query = (
-                str(query)
-                .replace("\\", "\\\\")
+                str(query).replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_")
             )
             column = "i.set_name" if category == "s" else "i.name"
-            condition = f"AND {column} LIKE ? ESCAPE '\\'"
-            filter_values = (f"%{escaped_query}%",)
+            conditions.append(f"{column} LIKE ? ESCAPE '\\'")
+            filter_values_list.append(f"%{escaped_query}%")
+
+        condition = (" AND " + " AND ".join(conditions)) if conditions else ""
+        filter_values = tuple(filter_values_list)
 
         if order == "rarity":
             order_by = "i.claimed_at DESC, i.rowid DESC"
@@ -984,11 +1004,19 @@ class InventoryStore:
                 ),
             ).fetchall()
         cards = [dict(row) for row in rows]
-        if rarity:
-            normalized_rarity = rarity.casefold().replace("-", "_").replace(" ", "_")
+        if rarity or rarity_values:
+            if rarity_values:
+                normalized_rarities = {
+                    value.casefold().replace("-", "_").replace(" ", "_")
+                    for value in rarity_values
+                }
+            else:
+                normalized_rarities = {
+                    str(rarity).casefold().replace("-", "_").replace(" ", "_")
+                }
             cards = [
                 card for card in cards
-                if drop_rarity(card) == normalized_rarity
+                if drop_rarity(card) in normalized_rarities
             ]
             total = len(cards)
         if order == "rarity":
