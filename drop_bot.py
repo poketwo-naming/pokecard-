@@ -2384,18 +2384,28 @@ def create_bot(
 
     @bot.command(name="shop")
     async def shop(ctx: commands.Context) -> None:
-        """View the shop."""
-        offers = store.get_daily_shop(ctx.author.id, catalog)
+        """View the normal shop."""
         embed = discord.Embed(
-            title="Daily Shop",
-            description="A personalized card shop refreshed each day.",
+            title="Shop",
+            description="Purchase items to enhance your cards.",
             color=discord.Color.blue(),
         )
         embed.add_field(name="🛡️ Sleeves", value="500 PD per sleeve", inline=False)
         embed.add_field(
             name="How to buy",
-            value="Use `p!buy sleeves <amount>` or `p!buy <number>` for a card.",
+            value="Use `p!buy sleeves <amount>`.",
             inline=False,
+        )
+        await ctx.send(embed=embed)
+
+    @bot.command(name="dailyshop", aliases=["dshop"])
+    async def dailyshop(ctx: commands.Context) -> None:
+        """View the personalized daily card shop."""
+        offers = store.get_daily_shop(ctx.author.id, catalog)
+        embed = discord.Embed(
+            title="Daily Shop",
+            description="A personalized card shop refreshed each day.",
+            color=discord.Color.gold(),
         )
         if offers:
             lines = [
@@ -2408,6 +2418,11 @@ def create_bot(
                 value="\n".join(lines),
                 inline=False,
             )
+        embed.add_field(
+            name="How to buy",
+            value="Use `p!buy <number>`.",
+            inline=False,
+        )
         if len(store.wishlist_cards(ctx.author.id)) >= 5:
             embed.set_footer(text="Your wishlist is active: each shop slot has a 1% wishlist chance.")
         await ctx.send(embed=embed)
