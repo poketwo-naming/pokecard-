@@ -2556,7 +2556,7 @@ def create_bot(
             inline=False,
         )
         if len(store.wishlist_cards(ctx.author.id)) >= 5:
-            embed.set_footer(text="Your wishlist is active: each shop slot has a 1% wishlist chance.")
+            embed.set_footer(text="Your wishlist is active: each shop slot has a 0.25% wishlist chance.")
         await ctx.send(embed=embed)
 
     @bot.command(name="buy")

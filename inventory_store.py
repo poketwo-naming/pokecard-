@@ -1682,8 +1682,12 @@ class InventoryStore:
         rng = random.Random(seed)
         offers: list[dict[str, Any]] = []
         for _ in range(min(offer_count, len(cards))):
-            card = rng.choice(cards)
-            if len(wishlist) >= 5 and rng.random() < 0.01:
+            rarity_weights = [
+                RARITY_WEIGHTS.get(drop_rarity(card), 10)
+                for card in cards
+            ]
+            card = rng.choices(cards, weights=rarity_weights, k=1)[0]
+            if len(wishlist) >= 5 and rng.random() < 0.0025:
                 wished = rng.choice(wishlist)
                 card = next(
                     (candidate for candidate in cards if str(candidate.get("id")) == str(wished["id"])),
