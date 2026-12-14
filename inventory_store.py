@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 import random
 import sqlite3
@@ -212,6 +213,17 @@ class InventoryStore:
                 CREATE TABLE IF NOT EXISTS wishlist_settings (
                     owner_id INTEGER PRIMARY KEY,
                     notifications INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS card_metadata (
+                    card_code TEXT PRIMARY KEY REFERENCES inventory(card_code) ON DELETE CASCADE,
+                    nickname TEXT,
+                    tag TEXT
+                );
+                CREATE TABLE IF NOT EXISTS daily_shops (
+                    owner_id INTEGER NOT NULL,
+                    shop_date TEXT NOT NULL,
+                    offers_json TEXT NOT NULL,
+                    PRIMARY KEY(owner_id, shop_date)
                 );
                 CREATE TABLE IF NOT EXISTS activity_drop_settings (
                     guild_id INTEGER PRIMARY KEY,
@@ -854,10 +866,21 @@ class InventoryStore:
     def inventory_page(
         self, owner_id: int, page: int, category: str | None = None,
         query: str | None = None, order: str = "time",
+        rarity: str | None = None, sleeved: bool = False,
+        graded: bool = False, filters: dict[str, Any] | None = None,
     ) -> tuple[int, list[dict[str, Any]]]:
         if page < 1:
             raise ValueError("Page numbers start at 1")
-        if category is not None and category not in {"n", "s", "p", "sl", "graded"}:
+        if filters:
+            rarity = filters.get("rarity", rarity)
+            sleeved = bool(filters.get("sleeved", sleeved))
+            graded = bool(filters.get("graded", graded))
+        allowed_categories = {
+            "n", "s", "p", "sl", "graded", "common", "uncommon", "rare",
+            "special", "full_art_special", "rainbow", "full_art_rare",
+            "gold", "shiny", "energy",
+        }
+        if category is not None and category not in allowed_categories:
             raise ValueError("Unknown inventory filter")
         if category is not None and category not in {"sl", "graded"} and not query:
             raise ValueError("Inventory filters require a query")
@@ -867,14 +890,21 @@ class InventoryStore:
         offset = (page - 1) * PAGE_SIZE
         condition = ""
         filter_values: tuple[Any, ...] = ()
-        if category == "sl":
+        rarity_categories = {
+            "common", "uncommon", "rare", "special", "full_art_special",
+            "rainbow", "full_art_rare", "gold", "shiny", "energy",
+        }
+        if category in rarity_categories:
+            rarity = category
+            category = None
+        if category == "sl" or sleeved:
             condition = (
                 "AND EXISTS ("
                 "SELECT 1 FROM card_sleeves cs "
                 "WHERE cs.card_code = i.card_code AND cs.has_sleeve = 1"
                 ")"
             )
-        elif category == "graded":
+        elif category == "graded" or graded:
             condition = (
                 "AND EXISTS ("
                 "SELECT 1 FROM card_grades cg "
@@ -930,15 +960,22 @@ class InventoryStore:
                 LEFT JOIN card_grades cg ON cg.card_code = i.card_code
                 WHERE i.owner_id = ? {condition}
                 ORDER BY {order_by}
-                {"LIMIT ? OFFSET ?" if order != "rarity" else ""}
+                {"LIMIT ? OFFSET ?" if order != "rarity" and rarity is None else ""}
                 """,
                 (
                     (owner_id, *filter_values, PAGE_SIZE, offset)
-                    if order != "rarity"
+                    if order != "rarity" and rarity is None
                     else (owner_id, *filter_values)
                 ),
             ).fetchall()
         cards = [dict(row) for row in rows]
+        if rarity:
+            normalized_rarity = rarity.casefold().replace("-", "_").replace(" ", "_")
+            cards = [
+                card for card in cards
+                if drop_rarity(card) == normalized_rarity
+            ]
+            total = len(cards)
         if order == "rarity":
             cards.sort(
                 key=lambda card: (
@@ -1144,11 +1181,13 @@ class InventoryStore:
                        (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
                            AS wishlist_count,
                        COALESCE(cs.has_sleeve, 0) AS has_sleeve,
-                       cg.grade, cg.grade_label, cg.certification_code, cg.graded_at
+                       cg.grade, cg.grade_label, cg.certification_code, cg.graded_at,
+                       cm.nickname, cm.tag
                 FROM inventory i
                 LEFT JOIN card_drops cd ON cd.card_code = i.card_code
                 LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
                 LEFT JOIN card_grades cg ON cg.card_code = i.card_code
+                LEFT JOIN card_metadata cm ON cm.card_code = i.card_code
                 WHERE LOWER(i.card_code) = LOWER(?)
                 """,
                 (card_code,),
@@ -1254,6 +1293,119 @@ class InventoryStore:
             "payment_currency": payment_currency,
         }
 
+    def gift_card(self, sender_id: int, recipient_id: int, card_code: str) -> dict[str, Any]:
+        if sender_id == recipient_id:
+            raise ValueError("You cannot gift a card to yourself.")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            card = connection.execute(
+                "SELECT * FROM inventory WHERE LOWER(card_code) = LOWER(?)",
+                (card_code,),
+            ).fetchone()
+            if card is None:
+                raise ValueError("Card not found.")
+            if card["owner_id"] != sender_id:
+                raise ValueError("That card is not in your Pokédex.")
+            pending = connection.execute(
+                """
+                SELECT 1 FROM trades
+                WHERE status = 'pending'
+                  AND expires_at > ?
+                  AND (initiator_id = ? OR responder_id = ?)
+                  AND (
+                    (initiator_id = ? AND instr(initiator_cards_json, ?) > 0)
+                    OR (responder_id = ? AND instr(responder_cards_json, ?) > 0)
+                  )
+                """,
+                (
+                    int(time.time()), sender_id, sender_id, sender_id,
+                    card["card_code"], sender_id, card["card_code"],
+                ),
+            ).fetchone()
+            if pending:
+                raise ValueError("You cannot gift a card that is currently in a trade.")
+            connection.execute(
+                "UPDATE inventory SET owner_id = ? WHERE card_code = ?",
+                (recipient_id, card["card_code"]),
+            )
+        return dict(card)
+
+    def gift_pokedollars(self, sender_id: int, recipient_id: int, amount: int) -> dict[str, int]:
+        if sender_id == recipient_id:
+            raise ValueError("You cannot gift PD to yourself.")
+        if amount < 1:
+            raise ValueError("The PD gift must be at least 1.")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            sender = self.get_user_items(sender_id)
+            if sender["pokedollars"] < amount:
+                raise InsufficientItemsError(
+                    f"You need {amount} PD but only have {sender['pokedollars']} PD."
+                )
+            recipient = self.get_user_items(recipient_id)
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars)
+                VALUES (?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET pokedollars = excluded.pokedollars
+                """,
+                (sender_id, sender["pokedollars"] - amount),
+            )
+            connection.execute(
+                """
+                INSERT INTO user_items(owner_id, pokedollars)
+                VALUES (?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET pokedollars = excluded.pokedollars
+                """,
+                (recipient_id, recipient["pokedollars"] + amount),
+            )
+        return {
+            "sender_balance": sender["pokedollars"] - amount,
+            "recipient_balance": recipient["pokedollars"] + amount,
+        }
+
+    def set_card_nickname(self, owner_id: int, card_code: str, nickname: str | None) -> dict[str, Any]:
+        card = self.card_detail(card_code)
+        if card is None:
+            raise ValueError("Card not found.")
+        if card["owner_id"] != owner_id:
+            raise ValueError("That card is not in your Pokédex.")
+        nickname = nickname.strip() if nickname and nickname.strip() else None
+        if nickname and len(nickname) > 80:
+            raise ValueError("Nicknames must be 80 characters or fewer.")
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO card_metadata(card_code, nickname)
+                VALUES (?, ?)
+                ON CONFLICT(card_code) DO UPDATE SET nickname = excluded.nickname
+                """,
+                (card["card_code"], nickname),
+            )
+        return {**card, "nickname": nickname}
+
+    def set_card_tag(self, owner_id: int, card_code: str, tag: str) -> dict[str, Any]:
+        card = self.card_detail(card_code)
+        if card is None:
+            raise ValueError("Card not found.")
+        if card["owner_id"] != owner_id:
+            raise ValueError("That card is not in your Pokédex.")
+        tag = tag.strip()
+        if not tag:
+            raise ValueError("Provide a tag.")
+        if len(tag) > 40:
+            raise ValueError("Tags must be 40 characters or fewer.")
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO card_metadata(card_code, tag)
+                VALUES (?, ?)
+                ON CONFLICT(card_code) DO UPDATE SET tag = excluded.tag
+                """,
+                (card["card_code"], tag),
+            )
+        return {**card, "tag": tag}
+
     def bribe_grade(
         self, owner_id: int, card_code: str, amount: int,
         acceptance_roll: int | None = None, now: int | None = None,
@@ -1338,6 +1490,68 @@ class InventoryStore:
             "outcome": outcome,
             "graded_at": current_time,
         }
+
+    def get_daily_shop(
+        self, owner_id: int, catalog: Iterable[dict[str, Any]],
+        now: int | None = None, offer_count: int = 5,
+    ) -> list[dict[str, Any]]:
+        current_time = int(time.time()) if now is None else now
+        shop_date = time.strftime("%Y-%m-%d", time.gmtime(current_time))
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT offers_json FROM daily_shops
+                WHERE owner_id = ? AND shop_date = ?
+                """,
+                (owner_id, shop_date),
+            ).fetchone()
+        if row:
+            try:
+                return json.loads(row["offers_json"])
+            except json.JSONDecodeError:
+                pass
+
+        cards = [dict(card) for card in catalog]
+        if not cards:
+            return []
+        wishlist = self.wishlist_cards(owner_id)
+        seed = int.from_bytes(
+            hashlib.sha256(f"{owner_id}:{shop_date}".encode()).digest()[:8],
+            "big",
+        )
+        rng = random.Random(seed)
+        offers: list[dict[str, Any]] = []
+        for _ in range(min(offer_count, len(cards))):
+            card = rng.choice(cards)
+            if len(wishlist) >= 5 and rng.random() < 0.01:
+                wished = rng.choice(wishlist)
+                card = next(
+                    (candidate for candidate in cards if str(candidate.get("id")) == str(wished["id"])),
+                    card,
+                )
+            rarity = drop_rarity(card)
+            weight = RARITY_WEIGHTS.get(rarity, 10)
+            price = max(50, int(500 * (weight / 60) ** -0.35))
+            offers.append({
+                "id": str(card.get("id")),
+                "name": card.get("name"),
+                "set_name": card.get("set_name"),
+                "number": card.get("number"),
+                "image_url": card.get("image_url"),
+                "rarity": rarity,
+                "price": price,
+            })
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO daily_shops(owner_id, shop_date, offers_json)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id, shop_date) DO UPDATE SET
+                    offers_json = excluded.offers_json
+                """,
+                (owner_id, shop_date, json.dumps(offers)),
+            )
+        return offers
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
         with self._connection() as connection:
@@ -1860,6 +2074,19 @@ class InventoryStore:
         
         if not is_initiator and not is_responder:
             raise ValueError("You are not part of this trade")
+
+        existing_cards = json.loads(
+            trade["initiator_cards_json"] if is_initiator
+            else trade["responder_cards_json"]
+        )
+        existing_pd = (
+            trade["initiator_pokedollars"] if is_initiator
+            else trade["responder_pokedollars"]
+        )
+        if (card_codes and (pokedollars > 0 or existing_pd > 0)) or (
+            pokedollars > 0 and (existing_cards or card_codes)
+        ):
+            raise ValueError("You cannot add both cards and PD to the same side of a trade.")
         
         # Verify user has the items
         user_items = self.get_user_items(user_id)
@@ -1909,7 +2136,7 @@ class InventoryStore:
                         responder_sleeves = ?
                     WHERE trade_id = ?
                     """,
-                    (json.dumps(card_codes), pokedollars, sleeves, trade_id),
+                    (json.dumps(normalized_card_codes), pokedollars, sleeves, trade_id),
                 )
 
     def accept_trade(self, trade_id: str, user_id: int) -> None:

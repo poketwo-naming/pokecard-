@@ -194,6 +194,7 @@ class InventoryPaginationView(discord.ui.View):
         self, owner_id: int, store: InventoryStore, page: int, total_pages: int,
         category: str | None = None, query: str | None = None,
         order: str = "time",
+        filters: dict[str, Any] | None = None,
     ):
         super().__init__(timeout=180)
         self.owner_id = owner_id
@@ -203,6 +204,7 @@ class InventoryPaginationView(discord.ui.View):
         self.category = category
         self.query = query
         self.order = order
+        self.filters = filters or {}
         self.prev_button = discord.ui.Button(
             label="← Previous", style=discord.ButtonStyle.secondary, disabled=page <= 1
         )
@@ -226,7 +228,8 @@ class InventoryPaginationView(discord.ui.View):
     async def prev_page(self, interaction: discord.Interaction) -> None:
         self.page -= 1
         total, cards = self.store.inventory_page(
-            self.owner_id, self.page, self.category, self.query, self.order
+            self.owner_id, self.page, self.category, self.query, self.order,
+            filters=self.filters
         )
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
@@ -240,7 +243,8 @@ class InventoryPaginationView(discord.ui.View):
     async def next_page(self, interaction: discord.Interaction) -> None:
         self.page += 1
         total, cards = self.store.inventory_page(
-            self.owner_id, self.page, self.category, self.query, self.order
+            self.owner_id, self.page, self.category, self.query, self.order,
+            filters=self.filters
         )
         self.prev_button.disabled = self.page <= 1
         self.next_button.disabled = self.page >= self.total_pages
@@ -423,7 +427,7 @@ class GradeBribeModal(discord.ui.Modal, title="Bribe Larry"):
         self.on_bribe = on_bribe
         self.amount = discord.ui.TextInput(
             label="How many Pokédollars?",
-            placeholder="75 PD is the minimum safe bribe",
+            placeholder="50 PD is the minimum safe bribe",
             min_length=1,
             max_length=8,
             required=True,
@@ -1746,6 +1750,7 @@ def create_bot(
         category: str | None = None
         query: str | None = None
         order = "time"
+        filters: dict[str, Any] = {}
         order_match = re.search(
             r"(?:^|\s)ordered\s+(rarity|time|wishlist|set|alphabetic)\s*$",
             arguments,
@@ -1754,20 +1759,44 @@ def create_bot(
         if order_match:
             order = order_match.group(1).lower()
             arguments = arguments[:order_match.start()].strip()
-        sleeve_filter = re.fullmatch(
-            r"\s*--(?:sl|sleeved)\s*", arguments, re.IGNORECASE
-        )
-        graded_filter = re.fullmatch(r"\s*--graded\s*", arguments, re.IGNORECASE)
-        filter_match = re.fullmatch(r"\s*--([nsp])\s+(.+?)\s*", arguments, re.IGNORECASE)
-        if sleeve_filter:
-            category = "sl"
-            arguments = ""
-        elif graded_filter:
-            category = "graded"
-            arguments = ""
-        elif filter_match:
-            category = filter_match.group(1).lower()
-            query = filter_match.group(2).strip()
+
+        flag_matches = list(re.finditer(r"--([A-Za-z]+)\b", arguments))
+        if flag_matches:
+            rarity_names = {
+                "common", "uncommon", "rare", "special", "full_art_special",
+                "rainbow", "full_art_rare", "gold", "shiny", "energy",
+            }
+            for index, match in enumerate(flag_matches):
+                flag = match.group(1).casefold()
+                value_start = match.end()
+                value_end = (
+                    flag_matches[index + 1].start()
+                    if index + 1 < len(flag_matches)
+                    else len(arguments)
+                )
+                value = arguments[value_start:value_end].strip()
+                if flag in {"n", "name"}:
+                    category = "n"
+                    query = value
+                elif flag in {"s", "set"}:
+                    category = "s"
+                    query = value
+                elif flag in {"p", "pokemon"}:
+                    category = "p"
+                    query = value
+                elif flag in {"sl", "sleeved", "sleeve"}:
+                    filters["sleeved"] = True
+                    category = "sl" if category is None else category
+                elif flag == "graded":
+                    filters["graded"] = True
+                    category = "graded" if category is None else category
+                elif flag in rarity_names:
+                    filters["rarity"] = flag
+                elif flag == "page":
+                    try:
+                        page = int(value)
+                    except ValueError:
+                        page = 1
         elif arguments.strip():
             try:
                 page = int(arguments.strip())
@@ -1776,7 +1805,9 @@ def create_bot(
                     "Use `p!dex <page>`, `p!deks --sl`, `p!dex --sleeved`, "
                     "`p!dex --graded`, "
                     "`p!dex --n <card name>`, "
-                    "`p!dex --s <set name>`, or `p!dex --p <Pokémon name>`. "
+                    "`p!dex --s <set name>`, `p!dex --p <Pokémon name>`, "
+                    "or rarity flags such as `p!dex --shiny`. "
+                    "Flags can be combined. "
                     "Add `ordered rarity|time|wishlist|set|alphabetic`."
                 )
                 return
@@ -1786,7 +1817,7 @@ def create_bot(
             return
 
         total, cards = store.inventory_page(
-            ctx.author.id, page, category, query, order
+            ctx.author.id, page, category, query, order, filters=filters
         )
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
         if category == "sl" and total == 0:
@@ -1806,7 +1837,7 @@ def create_bot(
             return
 
         view = InventoryPaginationView(
-            ctx.author.id, store, page, total_pages, category, query, order
+            ctx.author.id, store, page, total_pages, category, query, order, filters
         )
         await ctx.send(
             embed=create_inventory_embed(cards, page, total_pages, total, order),
@@ -1835,6 +1866,128 @@ def create_bot(
                 ctx.author.id, store, 1, total_pages, "n", query, "time"
             ),
         )
+
+    @bot.command(name="gift")
+    async def gift(ctx: commands.Context, *args: str) -> None:
+        if len(args) < 2:
+            await ctx.send(
+                "Use `p!gift @user <cardcode>` or `p!gift <cardcode> @user`; "
+                "for PD, use `p!gift @user 100pd`."
+            )
+            return
+
+        target = None
+        target_arg_index = None
+        for index, arg in enumerate(args):
+            try:
+                target = await commands.UserConverter().convert(ctx, arg)
+                target_arg_index = index
+                break
+            except commands.BadArgument:
+                continue
+        if target is None:
+            await ctx.send("Tag the user you want to gift to.")
+            return
+        if target.id == ctx.author.id:
+            await ctx.send("You cannot gift to yourself.")
+            return
+        if target.bot:
+            await ctx.send("You cannot gift to bots.")
+            return
+
+        other_args = [arg for index, arg in enumerate(args) if index != target_arg_index]
+        payload = " ".join(other_args).strip()
+        pd_match = re.fullmatch(r"(\d+)\s*(pd|pokedollars?)", payload, re.IGNORECASE)
+        if pd_match:
+            amount = int(pd_match.group(1))
+            try:
+                result = store.gift_pokedollars(ctx.author.id, target.id, amount)
+            except InsufficientItemsError as error:
+                await ctx.send(f"❌ {error}")
+            except ValueError as error:
+                await ctx.send(f"❌ {error}")
+            else:
+                await ctx.send(
+                    f"🎁 Gifted **{amount} PD** to {target.mention}. "
+                    f"Your balance is now **{result['sender_balance']} PD**."
+                )
+            return
+
+        card_code = payload
+        try:
+            card = store.gift_card(ctx.author.id, target.id, card_code)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"🎁 Gifted **{card_label(card)}** (`{card['card_code']}`) "
+                f"to {target.mention}."
+            )
+
+    @bot.command(name="tag")
+    async def tag_card(ctx: commands.Context, *args: str) -> None:
+        if len(args) < 2:
+            await ctx.send("Use `p!tag <cardcode> <tag>` or `p!tag <tag> <cardcode>`.")
+            return
+        combined = list(args)
+        card = None
+        card_code = None
+        for arg in combined:
+            candidate = store.card_detail(arg)
+            if candidate and candidate["owner_id"] == ctx.author.id:
+                card = candidate
+                card_code = candidate["card_code"]
+                break
+        if card is None:
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        tag = " ".join(arg for arg in combined if arg != card_code).strip()
+        try:
+            updated = store.set_card_tag(ctx.author.id, card_code, tag)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"🏷️ Tagged **{card_label(updated)}** (`{updated['card_code']}`) "
+                f"as **{discord.utils.escape_markdown(updated['tag'])}**."
+            )
+
+    @bot.command(name="nickname", aliases=["nn", "nick"])
+    async def nickname_card(ctx: commands.Context, *args: str) -> None:
+        if not args:
+            await ctx.send(
+                "Use `p!nickname <cardcode> <name>`, "
+                "`p!nickname <name> <cardcode>`, or `p!nickname <cardcode>` to reset."
+            )
+            return
+
+        card = None
+        card_code = None
+        for arg in args:
+            candidate = store.card_detail(arg)
+            if candidate and candidate["owner_id"] == ctx.author.id:
+                card = candidate
+                card_code = candidate["card_code"]
+                break
+        if card is None:
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        nickname = " ".join(arg for arg in args if arg != card_code).strip() or None
+        try:
+            updated = store.set_card_nickname(ctx.author.id, card_code, nickname)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            if updated["nickname"]:
+                await ctx.send(
+                    f"✏️ Nicknamed **{card_label(updated)}** "
+                    f"to **{discord.utils.escape_markdown(updated['nickname'])}**."
+                )
+            else:
+                await ctx.send(
+                    f"✏️ Reset the nickname for **{card_label(updated)}** "
+                    f"(`{updated['card_code']}`)."
+                )
 
     @bot.group(name="wishlist", aliases=["wl"], invoke_without_command=True)
     async def wishlist(ctx: commands.Context) -> None:
@@ -2180,9 +2333,9 @@ def create_bot(
         
         # Determine reward range based on streak
         daily_ranges = {
-            1: (0, 100),
-            2: (100, 250),
-            3: (250, 500),
+            1: (100, 250),
+            2: (250, 500),
+            3: (500, 750),
             4: (500, 750),
             5: (0, 750),
             6: (0, 750),
@@ -2191,18 +2344,23 @@ def create_bot(
         
         min_reward, max_reward = daily_ranges.get(streak, (0, 0))
         reward = random.randint(min_reward, max_reward)
+        bonus_sleeves = 1 if streak <= 3 else 0
         new_pd = items["pokedollars"] + reward
+        new_sleeves = items["sleeves"] + bonus_sleeves
         
         # Update items
-        store.set_user_items(ctx.author.id, pokedollars=new_pd, last_daily=current_time, daily_streak=streak)
+        store.set_user_items(
+            ctx.author.id, pokedollars=new_pd, sleeves=new_sleeves,
+            last_daily=current_time, daily_streak=streak,
+        )
         
         # Display message with PD icon
         if streak == 1:
-            range_display = "0/100 PD"
-        elif streak == 2:
             range_display = "100/250 PD"
-        elif streak == 3:
+        elif streak == 2:
             range_display = "250/500 PD"
+        elif streak == 3:
+            range_display = "500/750 PD"
         elif streak == 4:
             range_display = "500/750 PD"
         elif streak == 5:
@@ -2218,6 +2376,8 @@ def create_bot(
             color=discord.Color.gold(),
         )
         embed.add_field(name="Earned", value=f"💰 +{reward} PD", inline=False)
+        if bonus_sleeves:
+            embed.add_field(name="Starter Bonus", value="🛡️ +1 sleeve", inline=False)
         embed.add_field(name="Total PD", value=f"💰 {new_pd}", inline=False)
         embed.set_footer(text=f"Streak: {streak}/7 days")
         await ctx.send(embed=embed)
@@ -2225,13 +2385,27 @@ def create_bot(
     @bot.command(name="shop")
     async def shop(ctx: commands.Context) -> None:
         """View the shop."""
+        offers = store.get_daily_shop(ctx.author.id, catalog)
         embed = discord.Embed(
-            title="Shop",
-            description="Purchase items to enhance your cards",
+            title="Daily Shop",
+            description="A personalized card shop refreshed each day.",
             color=discord.Color.blue(),
         )
         embed.add_field(name="🛡️ Sleeves", value="500 PD per sleeve", inline=False)
         embed.add_field(name="How to buy", value="Use `p!buy sleeves <amount>`", inline=False)
+        if offers:
+            lines = [
+                f"{index}. **{offer['name']}** · {offer['rarity'].replace('_', ' ').title()} · "
+                f"{offer['price']} PD"
+                for index, offer in enumerate(offers, 1)
+            ]
+            embed.add_field(
+                name="Today's Cards",
+                value="\n".join(lines),
+                inline=False,
+            )
+        if len(store.wishlist_cards(ctx.author.id)) >= 5:
+            embed.set_footer(text="Your wishlist is active: each shop slot has a 1% wishlist chance.")
         await ctx.send(embed=embed)
 
     @bot.command(name="buy")
