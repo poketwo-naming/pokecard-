@@ -2392,7 +2392,11 @@ def create_bot(
             color=discord.Color.blue(),
         )
         embed.add_field(name="🛡️ Sleeves", value="500 PD per sleeve", inline=False)
-        embed.add_field(name="How to buy", value="Use `p!buy sleeves <amount>`", inline=False)
+        embed.add_field(
+            name="How to buy",
+            value="Use `p!buy sleeves <amount>` or `p!buy <number>` for a card.",
+            inline=False,
+        )
         if offers:
             lines = [
                 f"{index}. **{offer['name']}** · {offer['rarity'].replace('_', ' ').title()} · "
@@ -2409,10 +2413,31 @@ def create_bot(
         await ctx.send(embed=embed)
 
     @bot.command(name="buy")
-    async def buy(ctx: commands.Context, item: str, amount: int) -> None:
+    async def buy(ctx: commands.Context, item: str, amount: int = 1) -> None:
         """Buy items from the shop."""
         if item.lower() not in ["sleeve", "sleeves"]:
-            await ctx.send("Invalid item. Use `p!shop` to see available items.")
+            try:
+                offer_number = int(item)
+            except ValueError:
+                await ctx.send(
+                    "Invalid purchase. Use `p!buy sleeves <amount>` "
+                    "or `p!buy <card number>`."
+                )
+                return
+            try:
+                purchased = store.buy_daily_shop_card(
+                    ctx.author.id, offer_number, catalog,
+                )
+            except InsufficientItemsError as error:
+                await ctx.send(f"❌ {error}")
+            except ValueError as error:
+                await ctx.send(f"❌ {error}")
+            else:
+                await ctx.send(
+                    f"🛒 Purchased **{card_label(purchased)}** "
+                    f"(`{purchased['card_code']}`) for **{purchased['price']} PD**.\n"
+                    f"New balance: **{purchased['balance']} PD**."
+                )
             return
         
         if amount < 1:

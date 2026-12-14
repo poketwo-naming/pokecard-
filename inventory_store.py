@@ -733,6 +733,7 @@ class InventoryStore:
         now: int | None = None,
         cooldown_seconds: int = 600,
         contest: bool = False,
+        bypass_cooldown: bool = False,
     ) -> dict[str, Any]:
         if cooldown_seconds < 0:
             raise ValueError("Cooldown duration cannot be negative")
@@ -774,7 +775,7 @@ class InventoryStore:
                     raise CardAlreadyClaimedError("That card has already been claimed.")
 
                 # Check cooldown only if user is not exempt
-                if owner_id not in NO_COOLDOWN_USERS:
+                if not bypass_cooldown and owner_id not in NO_COOLDOWN_USERS:
                     cooldown = connection.execute(
                         """
                         SELECT available_at FROM user_cooldowns
@@ -1552,6 +1553,56 @@ class InventoryStore:
                 (owner_id, shop_date, json.dumps(offers)),
             )
         return offers
+
+    def buy_daily_shop_card(
+        self, owner_id: int, offer_number: int,
+        catalog: Iterable[dict[str, Any]], now: int | None = None,
+    ) -> dict[str, Any]:
+        if offer_number < 1:
+            raise ValueError("Choose a card number from `p!shop`.")
+        current_time = int(time.time()) if now is None else now
+        catalog_cards = [dict(card) for card in catalog]
+        offers = self.get_daily_shop(owner_id, catalog_cards, now=current_time)
+        if offer_number > len(offers):
+            raise ValueError("That card is not in today's shop.")
+
+        offer = offers[offer_number - 1]
+        card = next(
+            (
+                candidate for candidate in catalog_cards
+                if str(candidate.get("id")) == str(offer.get("id"))
+            ),
+            None,
+        )
+        if card is None:
+            raise ValueError("That shop card is no longer available.")
+
+        items = self.get_user_items(owner_id)
+        price = int(offer["price"])
+        if items["pokedollars"] < price:
+            raise InsufficientItemsError(
+                f"You need {price} PD but only have {items['pokedollars']} PD."
+            )
+
+        drop_id = self.create_drop(
+            0, [card, card, card],
+            expires_at=current_time + 3600,
+            dropper_id=0,
+        )
+        purchased = self.claim_card(
+            drop_id, 0, owner_id=owner_id,
+            now=current_time, cooldown_seconds=0,
+            bypass_cooldown=True,
+        )
+        self.set_user_items(
+            owner_id,
+            pokedollars=items["pokedollars"] - price,
+        )
+        return {
+            **purchased,
+            "price": price,
+            "balance": items["pokedollars"] - price,
+        }
 
     def add_wishlist_card(self, owner_id: int, card: dict[str, Any]) -> None:
         with self._connection() as connection:
