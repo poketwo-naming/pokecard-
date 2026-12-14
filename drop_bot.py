@@ -1756,7 +1756,7 @@ def create_bot(
         category: str | None = None
         query: str | None = None
         order = "time"
-        filters: dict[str, Any] = {"names": [], "sets": [], "pokemon": []}
+        filters: dict[str, Any] = {"names": [], "sets": [], "pokemon": [], "tags": []}
         order_match = re.search(
             r"(?:^|\s)ordered\s+(rarity|time|wishlist|set|alphabetic)\s*$",
             arguments,
@@ -1790,6 +1790,9 @@ def create_bot(
                 elif flag in {"p", "pokemon"}:
                     if value:
                         filters["pokemon"].append(value)
+                elif flag in {"t", "tag"}:
+                    if value:
+                        filters["tags"].append(value)
                 elif flag in {"sl", "sleeved", "sleeve"}:
                     filters["sleeved"] = True
                     category = "sl" if category is None else category

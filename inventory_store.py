@@ -1047,6 +1047,21 @@ class InventoryStore:
             add_multi_column_filter("i.name", filters.get("names", []))
             add_multi_column_filter("i.set_name", filters.get("sets", []))
             add_multi_column_filter("i.name", filters.get("pokemon", []))
+            for tag_name in filters.get("tags", []):
+                tag_key = str(tag_name).strip().casefold()
+                if not tag_key:
+                    continue
+                conditions.append(
+                    "EXISTS ("
+                    "SELECT 1 FROM card_tags ct "
+                    "JOIN tags t ON t.owner_id = ct.owner_id "
+                    "AND t.tag_key = ct.tag_key "
+                    "WHERE ct.owner_id = ? "
+                    "AND ct.card_code = i.card_code "
+                    "AND ct.tag_key = ?"
+                    ")"
+                )
+                filter_values_list.extend((owner_id, tag_key))
         elif category is not None and category not in {"sl", "graded"}:
             escaped_query = (
                 str(query).replace("\\", "\\\\")
