@@ -1945,13 +1945,13 @@ def create_bot(
 
         combined = list(args)
         card = None
-        card_code = None
+        card_codes = set()
         for arg in combined:
             candidate = store.card_detail(arg)
             if candidate and candidate["owner_id"] == ctx.author.id:
                 card = candidate
-                card_code = candidate["card_code"]
-                break
+                card_codes.add(candidate["card_code"].casefold())
+                card_codes.add(arg.casefold())
         if card is None:
             await ctx.send(
                 "Use `p!tag create <name>`, `p!tag view [name]`, "
@@ -1959,7 +1959,10 @@ def create_bot(
                 "or `p!tag <cardcode> <tag>`."
             )
             return
-        tag = " ".join(arg for arg in combined if arg != card_code).strip()
+        tag = " ".join(
+            arg for arg in combined
+            if arg.casefold() not in card_codes
+        ).strip()
         try:
             updated = store.set_card_tag(ctx.author.id, card_code, tag)
         except ValueError as error:
@@ -1984,29 +1987,47 @@ def create_bot(
     @tag_card.command(name="add")
     async def tag_add(ctx: commands.Context, *args: str) -> None:
         if len(args) < 2:
-            await ctx.send("Use `p!tag add <cardcode> <tag>`.")
+            await ctx.send(
+                "Use `p!tag add <cardcode> <tag>` or "
+                "`p!tag add <tag> <cardcode> [cardcode ...]`."
+            )
             return
-        card = None
-        card_code = None
+        cards = []
+        card_codes = set()
         for arg in args:
             candidate = store.card_detail(arg)
             if candidate and candidate["owner_id"] == ctx.author.id:
-                card = candidate
-                card_code = candidate["card_code"]
-                break
-        if card is None:
+                cards.append(candidate)
+                card_codes.add(candidate["card_code"].casefold())
+        if not cards:
             await ctx.send("Card not found in your Pokédex.")
             return
-        name = " ".join(arg for arg in args if arg != card_code).strip()
+        name = " ".join(
+            arg for arg in args
+            if arg.casefold() not in card_codes
+        ).strip()
+        if not name:
+            await ctx.send("Provide a tag name.")
+            return
         try:
-            updated = store.set_card_tag(ctx.author.id, card_code, name)
+            updated = [
+                store.set_card_tag(ctx.author.id, card["card_code"], name)
+                for card in cards
+            ]
         except ValueError as error:
             await ctx.send(f"❌ {error}")
         else:
-            await ctx.send(
-                f"🏷️ Added **{card_label(updated)}** (`{updated['card_code']}`) "
-                f"to **{discord.utils.escape_markdown(updated['tag'])}**."
-            )
+            escaped_name = discord.utils.escape_markdown(name)
+            if len(updated) == 1:
+                await ctx.send(
+                    f"🏷️ Added **{card_label(updated[0])}** "
+                    f"(`{updated[0]['card_code']}`) to **{escaped_name}**."
+                )
+            else:
+                await ctx.send(
+                    f"🏷️ Added **{len(updated)} cards** to "
+                    f"**{escaped_name}**."
+                )
 
     @tag_card.command(name="delete", aliases=["removeall", "clear"])
     async def tag_delete(ctx: commands.Context, *, name: str) -> None:
@@ -2025,27 +2046,42 @@ def create_bot(
         if len(args) < 2:
             await ctx.send("Use `p!tag remove <cardcode> <tag>`.")
             return
-        card = None
-        card_code = None
+        cards = []
+        card_codes = set()
         for arg in args:
             candidate = store.card_detail(arg)
             if candidate and candidate["owner_id"] == ctx.author.id:
-                card = candidate
-                card_code = candidate["card_code"]
-                break
-        if card is None:
+                cards.append(candidate)
+                card_codes.add(candidate["card_code"].casefold())
+        if not cards:
             await ctx.send("Card not found in your Pokédex.")
             return
-        name = " ".join(arg for arg in args if arg != card_code).strip()
+        name = " ".join(
+            arg for arg in args
+            if arg.casefold() not in card_codes
+        ).strip()
+        if not name:
+            await ctx.send("Provide a tag name.")
+            return
         try:
-            updated = store.remove_card_tag(ctx.author.id, card_code, name)
+            updated = [
+                store.remove_card_tag(ctx.author.id, card["card_code"], name)
+                for card in cards
+            ]
         except ValueError as error:
             await ctx.send(f"❌ {error}")
         else:
-            await ctx.send(
-                f"Removed **{card_label(updated)}** (`{updated['card_code']}`) "
-                f"from **{discord.utils.escape_markdown(updated['tag'])}**."
-            )
+            escaped_name = discord.utils.escape_markdown(name)
+            if len(updated) == 1:
+                await ctx.send(
+                    f"Removed **{card_label(updated[0])}** "
+                    f"(`{updated[0]['card_code']}`) from **{escaped_name}**."
+                )
+            else:
+                await ctx.send(
+                    f"Removed **{len(updated)} cards** from "
+                    f"**{escaped_name}**."
+                )
 
     @tag_card.command(name="view", aliases=["show", "list"])
     async def tag_view(ctx: commands.Context, *, name: str = "") -> None:
