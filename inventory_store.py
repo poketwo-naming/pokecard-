@@ -219,6 +219,20 @@ class InventoryStore:
                     nickname TEXT,
                     tag TEXT
                 );
+                CREATE TABLE IF NOT EXISTS tags (
+                    owner_id INTEGER NOT NULL,
+                    tag_key TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY(owner_id, tag_key)
+                );
+                CREATE TABLE IF NOT EXISTS card_tags (
+                    owner_id INTEGER NOT NULL,
+                    tag_key TEXT NOT NULL,
+                    card_code TEXT NOT NULL,
+                    PRIMARY KEY(owner_id, tag_key, card_code),
+                    FOREIGN KEY(card_code) REFERENCES inventory(card_code) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS daily_shops (
                     owner_id INTEGER NOT NULL,
                     shop_date TEXT NOT NULL,
@@ -1397,6 +1411,22 @@ class InventoryStore:
         if len(tag) > 40:
             raise ValueError("Tags must be 40 characters or fewer.")
         with self._connection() as connection:
+            tag_key = tag.casefold()
+            connection.execute(
+                """
+                INSERT INTO tags(owner_id, tag_key, name, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_id, tag_key) DO UPDATE SET name = excluded.name
+                """,
+                (owner_id, tag_key, tag, int(time.time())),
+            )
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO card_tags(owner_id, tag_key, card_code)
+                VALUES (?, ?, ?)
+                """,
+                (owner_id, tag_key, card["card_code"]),
+            )
             connection.execute(
                 """
                 INSERT INTO card_metadata(card_code, tag)
@@ -1406,6 +1436,135 @@ class InventoryStore:
                 (card["card_code"], tag),
             )
         return {**card, "tag": tag}
+
+    @staticmethod
+    def _tag_key(tag: str) -> str:
+        return tag.strip().casefold()
+
+    def create_tag(self, owner_id: int, name: str) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError("Provide a tag name.")
+        if len(name) > 40:
+            raise ValueError("Tags must be 40 characters or fewer.")
+        tag_key = self._tag_key(name)
+        with self._connection() as connection:
+            existing = connection.execute(
+                "SELECT name FROM tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            ).fetchone()
+            if existing:
+                raise ValueError(f"Tag **{existing['name']}** already exists.")
+            connection.execute(
+                """
+                INSERT INTO tags(owner_id, tag_key, name, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (owner_id, tag_key, name, int(time.time())),
+            )
+        return {"name": name, "tag_key": tag_key}
+
+    def delete_tag(self, owner_id: int, name: str) -> dict[str, Any]:
+        tag_key = self._tag_key(name)
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT name FROM tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            ).fetchone()
+            if not row:
+                raise ValueError("That tag does not exist.")
+            connection.execute(
+                "DELETE FROM card_tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            )
+            connection.execute(
+                "DELETE FROM tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            )
+            connection.execute(
+                """
+                UPDATE card_metadata SET tag = NULL
+                WHERE card_code IN (
+                    SELECT card_code FROM inventory WHERE owner_id = ?
+                ) AND LOWER(tag) = LOWER(?)
+                """,
+                (owner_id, row["name"]),
+            )
+        return {"name": row["name"], "tag_key": tag_key}
+
+    def list_tags(self, owner_id: int) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT t.tag_key, t.name, COUNT(ct.card_code) AS card_count
+                FROM tags t
+                LEFT JOIN card_tags ct
+                  ON ct.owner_id = t.owner_id AND ct.tag_key = t.tag_key
+                WHERE t.owner_id = ?
+                GROUP BY t.tag_key, t.name
+                ORDER BY t.name COLLATE NOCASE
+                """,
+                (owner_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def tag_cards(self, owner_id: int, name: str) -> list[dict[str, Any]]:
+        tag_key = self._tag_key(name)
+        with self._connection() as connection:
+            tag = connection.execute(
+                "SELECT name FROM tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            ).fetchone()
+            if not tag:
+                raise ValueError("That tag does not exist.")
+            rows = connection.execute(
+                """
+                SELECT i.card_code, i.card_id, i.name, i.set_name, i.number,
+                       i.image_url, i.rarity, i.print_number, i.claimed_at,
+                       COALESCE(cs.has_sleeve, 0) AS has_sleeve,
+                       cg.grade,
+                       (SELECT COUNT(*) FROM wishlist w WHERE w.card_id = i.card_id)
+                           AS wishlist_count
+                FROM card_tags ct
+                JOIN inventory i ON i.card_code = ct.card_code
+                LEFT JOIN card_sleeves cs ON cs.card_code = i.card_code
+                LEFT JOIN card_grades cg ON cg.card_code = i.card_code
+                WHERE ct.owner_id = ? AND ct.tag_key = ?
+                ORDER BY i.name COLLATE NOCASE, i.set_name COLLATE NOCASE
+                """,
+                (owner_id, tag_key),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_card_tag(self, owner_id: int, card_code: str, name: str) -> dict[str, Any]:
+        card = self.card_detail(card_code)
+        if card is None or card["owner_id"] != owner_id:
+            raise ValueError("Card not found in your Pokédex.")
+        tag_key = self._tag_key(name)
+        with self._connection() as connection:
+            tag = connection.execute(
+                "SELECT name FROM tags WHERE owner_id = ? AND tag_key = ?",
+                (owner_id, tag_key),
+            ).fetchone()
+            if not tag:
+                raise ValueError("That tag does not exist.")
+            result = connection.execute(
+                """
+                DELETE FROM card_tags
+                WHERE owner_id = ? AND tag_key = ? AND card_code = ?
+                """,
+                (owner_id, tag_key, card["card_code"]),
+            )
+            if result.rowcount == 0:
+                raise ValueError("That card is not in this tag.")
+            connection.execute(
+                """
+                UPDATE card_metadata SET tag = NULL
+                WHERE card_code = ? AND LOWER(tag) = LOWER(?)
+                """,
+                (card["card_code"], tag["name"]),
+            )
+        return {**card, "tag": tag["name"]}
 
     def bribe_grade(
         self, owner_id: int, card_code: str, amount: int,

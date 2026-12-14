@@ -1924,11 +1924,25 @@ def create_bot(
                 f"to {target.mention}."
             )
 
-    @bot.command(name="tag")
+    @bot.group(name="tag", aliases=["tags"], invoke_without_command=True)
     async def tag_card(ctx: commands.Context, *args: str) -> None:
-        if len(args) < 2:
-            await ctx.send("Use `p!tag <cardcode> <tag>` or `p!tag <tag> <cardcode>`.")
+        if not args:
+            tags = store.list_tags(ctx.author.id)
+            if not tags:
+                await ctx.send("You don't have any tags yet. Use `p!tag create <name>`.")
+                return
+            lines = [
+                f"🏷️ **{discord.utils.escape_markdown(tag['name'])}** — "
+                f"{tag['card_count']} card(s)"
+                for tag in tags
+            ]
+            await ctx.send(embed=discord.Embed(
+                title="Your Tags",
+                description="\n".join(lines),
+                color=discord.Color.gold(),
+            ))
             return
+
         combined = list(args)
         card = None
         card_code = None
@@ -1939,7 +1953,11 @@ def create_bot(
                 card_code = candidate["card_code"]
                 break
         if card is None:
-            await ctx.send("Card not found in your Pokédex.")
+            await ctx.send(
+                "Use `p!tag create <name>`, `p!tag view [name]`, "
+                "`p!tag delete <name>`, `p!tag remove <cardcode> <tag>`, "
+                "or `p!tag <cardcode> <tag>`."
+            )
             return
         tag = " ".join(arg for arg in combined if arg != card_code).strip()
         try:
@@ -1948,9 +1966,123 @@ def create_bot(
             await ctx.send(f"❌ {error}")
         else:
             await ctx.send(
-                f"🏷️ Tagged **{card_label(updated)}** (`{updated['card_code']}`) "
-                f"as **{discord.utils.escape_markdown(updated['tag'])}**."
+                f"🏷️ Added **{card_label(updated)}** (`{updated['card_code']}`) "
+                f"to **{discord.utils.escape_markdown(updated['tag'])}**."
             )
+
+    @tag_card.command(name="create")
+    async def tag_create(ctx: commands.Context, *, name: str) -> None:
+        try:
+            tag = store.create_tag(ctx.author.id, name)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"🏷️ Created tag **{discord.utils.escape_markdown(tag['name'])}**."
+            )
+
+    @tag_card.command(name="add")
+    async def tag_add(ctx: commands.Context, *args: str) -> None:
+        if len(args) < 2:
+            await ctx.send("Use `p!tag add <cardcode> <tag>`.")
+            return
+        card = None
+        card_code = None
+        for arg in args:
+            candidate = store.card_detail(arg)
+            if candidate and candidate["owner_id"] == ctx.author.id:
+                card = candidate
+                card_code = candidate["card_code"]
+                break
+        if card is None:
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        name = " ".join(arg for arg in args if arg != card_code).strip()
+        try:
+            updated = store.set_card_tag(ctx.author.id, card_code, name)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"🏷️ Added **{card_label(updated)}** (`{updated['card_code']}`) "
+                f"to **{discord.utils.escape_markdown(updated['tag'])}**."
+            )
+
+    @tag_card.command(name="delete", aliases=["removeall", "clear"])
+    async def tag_delete(ctx: commands.Context, *, name: str) -> None:
+        try:
+            tag = store.delete_tag(ctx.author.id, name)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"🗑️ Deleted tag **{discord.utils.escape_markdown(tag['name'])}** "
+                "and removed all cards from it."
+            )
+
+    @tag_card.command(name="remove", aliases=["untag"])
+    async def tag_remove(ctx: commands.Context, *args: str) -> None:
+        if len(args) < 2:
+            await ctx.send("Use `p!tag remove <cardcode> <tag>`.")
+            return
+        card = None
+        card_code = None
+        for arg in args:
+            candidate = store.card_detail(arg)
+            if candidate and candidate["owner_id"] == ctx.author.id:
+                card = candidate
+                card_code = candidate["card_code"]
+                break
+        if card is None:
+            await ctx.send("Card not found in your Pokédex.")
+            return
+        name = " ".join(arg for arg in args if arg != card_code).strip()
+        try:
+            updated = store.remove_card_tag(ctx.author.id, card_code, name)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+        else:
+            await ctx.send(
+                f"Removed **{card_label(updated)}** (`{updated['card_code']}`) "
+                f"from **{discord.utils.escape_markdown(updated['tag'])}**."
+            )
+
+    @tag_card.command(name="view", aliases=["show", "list"])
+    async def tag_view(ctx: commands.Context, *, name: str = "") -> None:
+        name = name.strip()
+        if not name:
+            tags = store.list_tags(ctx.author.id)
+            if not tags:
+                await ctx.send("You don't have any tags yet. Use `p!tag create <name>`.")
+                return
+            lines = [
+                f"🏷️ **{discord.utils.escape_markdown(tag['name'])}** — "
+                f"{tag['card_count']} card(s)"
+                for tag in tags
+            ]
+            await ctx.send(embed=discord.Embed(
+                title="Your Tags",
+                description="\n".join(lines),
+                color=discord.Color.gold(),
+            ))
+            return
+        try:
+            cards = store.tag_cards(ctx.author.id, name)
+        except ValueError as error:
+            await ctx.send(f"❌ {error}")
+            return
+        if not cards:
+            await ctx.send(f"Tag **{discord.utils.escape_markdown(name)}** has no cards.")
+            return
+        description = "\n".join(
+            f"`{card['card_code']}` · **{discord.utils.escape_markdown(card_label(card))}**"
+            for card in cards
+        )
+        await ctx.send(embed=discord.Embed(
+            title=f"Tag · {name}",
+            description=description,
+            color=discord.Color.gold(),
+        ))
 
     @bot.command(name="nickname", aliases=["nn", "nick"])
     async def nickname_card(ctx: commands.Context, *args: str) -> None:
