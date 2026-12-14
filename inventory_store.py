@@ -233,6 +233,11 @@ class InventoryStore:
                     PRIMARY KEY(owner_id, tag_key, card_code),
                     FOREIGN KEY(card_code) REFERENCES inventory(card_code) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS booster_bonuses (
+                    owner_id INTEGER PRIMARY KEY,
+                    drop_uses INTEGER NOT NULL DEFAULT 0,
+                    grab_uses INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS daily_shops (
                     owner_id INTEGER NOT NULL,
                     shop_date TEXT NOT NULL,
@@ -677,11 +682,16 @@ class InventoryStore:
         if owner_id not in NO_COOLDOWN_USERS:
             with self._connection() as connection:
                 current_time = time.time() if now is None else now
+                bonus = connection.execute(
+                    "SELECT grab_uses FROM booster_bonuses WHERE owner_id = ?",
+                    (owner_id,),
+                ).fetchone()
+                has_grab_bonus = bool(bonus and bonus["grab_uses"] > 0)
                 cooldown = connection.execute(
                     "SELECT available_at FROM user_cooldowns WHERE owner_id = ? AND action = 'claim'",
                     (owner_id,),
                 ).fetchone()
-                if cooldown and cooldown["available_at"] > current_time:
+                if cooldown and cooldown["available_at"] > current_time and not has_grab_bonus:
                     raise CardClaimCooldownError(math.ceil(cooldown["available_at"] - current_time))
         
         with self._connection() as connection:
@@ -739,6 +749,82 @@ class InventoryStore:
                 (drop_id, slot),
             )
 
+    def booster_bonus(self, owner_id: int) -> dict[str, int]:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT drop_uses, grab_uses
+                FROM booster_bonuses
+                WHERE owner_id = ?
+                """,
+                (owner_id,),
+            ).fetchone()
+        return (
+            {"drop_uses": row["drop_uses"], "grab_uses": row["grab_uses"]}
+            if row else {"drop_uses": 0, "grab_uses": 0}
+        )
+
+    def grant_booster_bonus(self, owner_id: int, card: dict[str, Any]) -> dict[str, int]:
+        name = f"{card.get('name') or ''}".casefold()
+        if "booster pack" in name:
+            drop_uses, grab_uses = 2, 2
+        elif "booster box" in name:
+            drop_uses, grab_uses = 4, 4
+        else:
+            return self.booster_bonus(owner_id)
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO booster_bonuses(owner_id, drop_uses, grab_uses)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET
+                    drop_uses = booster_bonuses.drop_uses + excluded.drop_uses,
+                    grab_uses = booster_bonuses.grab_uses + excluded.grab_uses
+                """,
+                (owner_id, drop_uses, grab_uses),
+            )
+        return self.booster_bonus(owner_id)
+
+    def consume_booster_drop(self, owner_id: int) -> bool:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT drop_uses FROM booster_bonuses WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()
+            if not row or row["drop_uses"] < 1:
+                return False
+            connection.execute(
+                """
+                UPDATE booster_bonuses
+                SET drop_uses = drop_uses - 1
+                WHERE owner_id = ?
+                """,
+                (owner_id,),
+            )
+            connection.commit()
+        return True
+
+    def consume_booster_grab(self, owner_id: int) -> bool:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT grab_uses FROM booster_bonuses WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()
+            if not row or row["grab_uses"] < 1:
+                return False
+            connection.execute(
+                """
+                UPDATE booster_bonuses
+                SET grab_uses = grab_uses - 1
+                WHERE owner_id = ?
+                """,
+                (owner_id,),
+            )
+            connection.commit()
+        return True
+
     def claim_card(
         self,
         drop_id: str,
@@ -790,6 +876,13 @@ class InventoryStore:
 
                 # Check cooldown only if user is not exempt
                 if not bypass_cooldown and owner_id not in NO_COOLDOWN_USERS:
+                    bonus_row = connection.execute(
+                        "SELECT grab_uses FROM booster_bonuses WHERE owner_id = ?",
+                        (owner_id,),
+                    ).fetchone()
+                    has_grab_bonus = bool(
+                        bonus_row and bonus_row["grab_uses"] > 0
+                    )
                     cooldown = connection.execute(
                         """
                         SELECT available_at FROM user_cooldowns
@@ -797,9 +890,18 @@ class InventoryStore:
                         """,
                         (owner_id,),
                     ).fetchone()
-                    if cooldown and cooldown["available_at"] > current_time:
+                    if cooldown and cooldown["available_at"] > current_time and not has_grab_bonus:
                         raise CardClaimCooldownError(
                             cooldown["available_at"] - current_time
+                        )
+                    if has_grab_bonus:
+                        connection.execute(
+                            """
+                            UPDATE booster_bonuses
+                            SET grab_uses = grab_uses - 1
+                            WHERE owner_id = ?
+                            """,
+                            (owner_id,),
                         )
 
                 card = json.loads(drop["cards_json"])[slot]
@@ -876,6 +978,7 @@ class InventoryStore:
                 if connection.in_transaction:
                     connection.rollback()
 
+        self.grant_booster_bonus(owner_id, card)
         return {**card, "card_code": card_code, "print_number": print_number}
 
     def inventory_page(

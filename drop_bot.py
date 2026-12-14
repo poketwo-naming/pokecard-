@@ -2306,11 +2306,12 @@ def create_bot(
                 await ctx.send(f"Use `p!drop` in <#{drop_channel_id}>.")
             return
 
-        retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
-        if retry_after:
-            minutes, seconds = divmod(math.ceil(retry_after), 60)
-            await ctx.send(f"You can drop cards again in {minutes}m {seconds}s.")
-            return
+        if not store.consume_booster_drop(ctx.author.id):
+            retry_after = store.acquire_cooldown(ctx.author.id, "drop", 20 * 60)
+            if retry_after:
+                minutes, seconds = divmod(math.ceil(retry_after), 60)
+                await ctx.send(f"You can drop cards again in {minutes}m {seconds}s.")
+                return
         counts = store.wishlist_counts()
         guarantee_good_card = ctx.author.id in GUARANTEED_GOOD_CARD_USER_IDS
         good_card_weight_scale = (
@@ -2412,6 +2413,16 @@ def create_bot(
         # Daily cooldown (24 hours for daily rewards)
         daily_cd = cooldowns.get("daily", 0)
         embed.add_field(name="📅 Daily", value=format_cooldown(daily_cd), inline=True)
+        booster_bonus = store.booster_bonus(ctx.author.id)
+        if booster_bonus["drop_uses"] or booster_bonus["grab_uses"]:
+            embed.add_field(
+                name="📦 Booster Bonuses",
+                value=(
+                    f"🃏 {booster_bonus['drop_uses']} drop(s)\n"
+                    f"🎁 {booster_bonus['grab_uses']} grab(s)"
+                ),
+                inline=False,
+            )
         
         await ctx.send(embed=embed)
 
@@ -2420,6 +2431,13 @@ def create_bot(
         """Check your drop cooldown."""
         cooldowns = store.get_user_cooldowns(ctx.author.id)
         drop_cd = cooldowns.get("drop", 0)
+        bonus = store.booster_bonus(ctx.author.id)
+        if bonus["drop_uses"]:
+            await ctx.send(
+                f"📦 You have **{bonus['drop_uses']}** booster drop use(s). "
+                "Use `p!drop` to spend one."
+            )
+            return
         
         if drop_cd <= 0:
             await ctx.send("✅ You can drop cards now! Use `p!drop` to start.")
@@ -2432,6 +2450,13 @@ def create_bot(
         """Check your grab/claim cooldown."""
         cooldowns = store.get_user_cooldowns(ctx.author.id)
         claim_cd = cooldowns.get("claim", 0)
+        bonus = store.booster_bonus(ctx.author.id)
+        if bonus["grab_uses"]:
+            await ctx.send(
+                f"📦 You have **{bonus['grab_uses']}** booster grab use(s). "
+                "You can grab a card without waiting for the normal cooldown."
+            )
+            return
         
         if claim_cd <= 0:
             await ctx.send("✅ You can grab a card now!")
