@@ -9,7 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from drop_logic import RARITY_WEIGHTS, drop_rarity, release_pokedollars
+from drop_logic import (
+    POKEVALUES_RARITIES,
+    RARITY_WEIGHTS,
+    drop_rarity,
+    pokevalues_rarity,
+    release_pokedollars,
+)
 
 
 PAGE_SIZE = 20
@@ -1128,14 +1134,24 @@ class InventoryStore:
                     value.casefold().replace("-", "_").replace(" ", "_")
                     for value in rarity_values
                 }
+                cards = [
+                    card for card in cards
+                    if (
+                        pokevalues_rarity(card) in normalized_rarities
+                        or drop_rarity(card) in normalized_rarities
+                    )
+                ]
             else:
                 normalized_rarities = {
                     str(rarity).casefold().replace("-", "_").replace(" ", "_")
                 }
-            cards = [
-                card for card in cards
-                if drop_rarity(card) in normalized_rarities
-            ]
+                cards = [
+                    card for card in cards
+                    if (
+                        pokevalues_rarity(card) in normalized_rarities
+                        or drop_rarity(card) in normalized_rarities
+                    )
+                ]
             total = len(cards)
         if order == "rarity":
             cards.sort(

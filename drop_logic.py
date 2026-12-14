@@ -75,6 +75,86 @@ def is_shiny(card: Mapping[str, Any]) -> bool:
     return bool(re.search(r"shiny|shining|radiant|amazing", text))
 
 
+POKEVALUES_RARITIES = (
+    "common",
+    "uncommon",
+    "promo",
+    "rare",
+    "holo_rare",
+    "double_rare",
+    "classic_collection",
+    "ultra_rare",
+    "secret_rare",
+    "illustration_rare",
+    "shiny_holo_rare",
+    "special_illustration_rare",
+    "shiny_rare",
+    "hyper_rare",
+    "ace_spec_rare",
+    "rainbow_rare",
+    "prism_rare",
+    "radiant_rare",
+    "pikachu_rare",
+)
+
+
+def pokevalues_rarity(card: Mapping[str, Any]) -> str:
+    """Classify a card using PokeValues' 19-card rarity chart."""
+    rarity = str(card.get("rarity") or "").casefold().replace("_", " ").strip()
+    name = str(card.get("name") or "").casefold()
+    number = str(card.get("number") or "")
+
+    if "pikachu rare" in rarity or "pikachu rare" in name:
+        return "pikachu_rare"
+    if "radiant" in rarity or "radiant" in name:
+        return "radiant_rare"
+    if "prism" in rarity or "prism" in name:
+        return "prism_rare"
+    if "ace spec" in rarity or "rare ace" in rarity:
+        return "ace_spec_rare"
+    if "classic collection" in rarity:
+        return "classic_collection"
+    if "special illustration" in rarity or "special illustration" in name:
+        return "special_illustration_rare"
+    if "illustration rare" in rarity:
+        return "illustration_rare"
+    if "shiny holo" in rarity or "rare shining" in rarity:
+        return "shiny_holo_rare"
+    if "shiny rare" in rarity or "rare shiny" in rarity:
+        return "shiny_rare"
+    if "hyper rare" in rarity or "mega hyper" in rarity:
+        return "hyper_rare"
+    if "rainbow" in rarity:
+        return "rainbow_rare"
+    if "secret" in rarity or "rare secret" in rarity:
+        return "secret_rare"
+    if "promo" in rarity:
+        return "promo"
+    if "ultra rare" in rarity or rarity in {
+        "rare ultra", "shiny ultra rare", "rare shiny gx",
+    } or re.search(r"rare holo (?:gx|v|vmax|vstar)", rarity):
+        return "ultra_rare"
+    if rarity == "double rare" or "holo ex" in rarity:
+        return "double_rare"
+    if "holo" in rarity:
+        return "holo_rare"
+    if rarity == "common":
+        return "common"
+    if rarity == "uncommon":
+        return "uncommon"
+    if rarity == "rare" or rarity.endswith(" rare"):
+        return "rare"
+
+    match = re.search(r"(\d+)\s*/\s*(\d+)", number)
+    if match and int(match.group(1)) > int(match.group(2)):
+        if is_shiny(card):
+            return "shiny_rare"
+        if re.search(r"\b(?:ex|gx|v|max|vmax|vstar)\b", name + " " + rarity):
+            return "secret_rare"
+        return "secret_rare"
+    return "rare"
+
+
 def drop_rarity(card: Mapping[str, Any]) -> str:
     rarity = str(card.get("rarity") or "").casefold().replace("_", " ")
     name = str(card.get("name") or "").casefold()

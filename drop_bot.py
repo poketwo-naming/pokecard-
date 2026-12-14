@@ -18,7 +18,15 @@ from discord.ext import commands
 
 from drop_image import create_drop_image
 from grade_image import create_graded_card_image
-from drop_logic import RARITY_WEIGHTS, choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
+from drop_logic import (
+    POKEVALUES_RARITIES,
+    RARITY_WEIGHTS,
+    choose_rated_card,
+    draw_drop,
+    draw_mixed_drop,
+    drop_rarity,
+    pokevalues_rarity,
+)
 from inventory_store import (
     GRADE_LABELS,
     CardAlreadyClaimedError,
@@ -97,7 +105,7 @@ def create_inventory_embed(
             lines.append(
                 f"{status_icon}"
                 f"**{card['name']}**{number} · {card['set_name']} · "
-                f"{drop_rarity(card).replace('_', ' ').title()} · "
+                f"{pokevalues_rarity(card).replace('_', ' ').title()} · "
                 f"Print #{card['print_number']} · `{card['card_code']}` · "
                 f"♡ {card.get('wishlist_count', 0)}"
             )
@@ -1768,9 +1776,13 @@ def create_bot(
 
         flag_matches = list(re.finditer(r"--([A-Za-z]+)\b", arguments))
         if flag_matches:
-            rarity_names = {
-                "common", "uncommon", "rare", "special", "full_art_special",
-                "rainbow", "full_art_rare", "gold", "shiny", "energy",
+            rarity_names = set(POKEVALUES_RARITIES) | {
+                "holo", "holo-rare", "double", "double-rare",
+                "secret", "illustration", "special-illustration",
+                "shiny-holo", "shiny-rare", "hyper", "ace-spec",
+                "rainbow", "prism", "radiant", "pikachu",
+                "special", "full_art_special", "full-art-special",
+                "full_art_rare", "full-art-rare", "gold", "shiny", "energy",
             }
             for index, match in enumerate(flag_matches):
                 flag = match.group(1).casefold()
@@ -1800,7 +1812,29 @@ def create_bot(
                     filters["graded"] = True
                     category = "graded" if category is None else category
                 elif flag in rarity_names:
-                    filters.setdefault("rarities", []).append(flag)
+                    normalized = (
+                        flag.replace("-", "_")
+                        if "_" in flag or "-" in flag
+                        else flag
+                    )
+                    aliases = {
+                        "holo": "holo_rare",
+                        "double": "double_rare",
+                        "secret": "secret_rare",
+                        "illustration": "illustration_rare",
+                        "special_illustration": "special_illustration_rare",
+                        "shiny_holo": "shiny_holo_rare",
+                        "shiny": "shiny_rare",
+                        "hyper": "hyper_rare",
+                        "ace_spec": "ace_spec_rare",
+                        "rainbow": "rainbow_rare",
+                        "prism": "prism_rare",
+                        "radiant": "radiant_rare",
+                        "pikachu": "pikachu_rare",
+                    }
+                    filters.setdefault("rarities", []).append(
+                        aliases.get(normalized, normalized)
+                    )
                 elif flag == "page":
                     try:
                         page = int(value)

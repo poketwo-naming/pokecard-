@@ -1,7 +1,13 @@
 import random
 import unittest
 
-from drop_logic import choose_rated_card, draw_drop, draw_mixed_drop, drop_rarity
+from drop_logic import (
+    choose_rated_card,
+    draw_drop,
+    draw_mixed_drop,
+    drop_rarity,
+    pokevalues_rarity,
+)
 
 
 class DropLogicTests(unittest.TestCase):
@@ -252,6 +258,30 @@ class DropLogicTests(unittest.TestCase):
         for card, expected in examples:
             with self.subTest(card=card):
                 self.assertEqual(drop_rarity(card), expected)
+
+    def test_pokevalues_rarity_names(self):
+        examples = [
+            ({"rarity": "Common"}, "common"),
+            ({"rarity": "Uncommon"}, "uncommon"),
+            ({"rarity": "Promo"}, "promo"),
+            ({"rarity": "Rare"}, "rare"),
+            ({"rarity": "Rare Holo"}, "holo_rare"),
+            ({"rarity": "Double Rare"}, "double_rare"),
+            ({"rarity": "Rare Ultra"}, "ultra_rare"),
+            ({"rarity": "Rare Secret"}, "secret_rare"),
+            ({"rarity": "Illustration Rare"}, "illustration_rare"),
+            ({"rarity": "Rare Shiny"}, "shiny_rare"),
+            ({"rarity": "Special Illustration Rare"}, "special_illustration_rare"),
+            ({"rarity": "Hyper Rare"}, "hyper_rare"),
+            ({"rarity": "ACE SPEC Rare"}, "ace_spec_rare"),
+            ({"rarity": "Rare Rainbow"}, "rainbow_rare"),
+            ({"rarity": "Rare Prism Star"}, "prism_rare"),
+            ({"rarity": "Radiant Rare"}, "radiant_rare"),
+            ({"rarity": "Pikachu Rare"}, "pikachu_rare"),
+        ]
+        for card, expected in examples:
+            with self.subTest(card=card):
+                self.assertEqual(pokevalues_rarity(card), expected)
 
     def test_mixed_drop_reuses_sets_only_when_needed(self):
         sets = [
