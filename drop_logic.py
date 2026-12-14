@@ -153,6 +153,7 @@ def release_pokedollars(card: Mapping[str, Any], freshness_stars: int) -> int:
 def choose_rated_card(
     cards: Sequence[Mapping[str, Any]], roll: float,
     wishlist_counts: Mapping[str, int] | None = None,
+    good_card_weight_scale: float = 1.0,
 ) -> Mapping[str, Any] | None:
     if not 0 <= roll < 1:
         raise ValueError("roll must be between 0 and 1")
@@ -168,7 +169,12 @@ def choose_rated_card(
 
     cumulative_probability = 0.0
     for card in rated_cards:
-        cumulative_probability += (SHINY_WEIGHT if is_shiny(card) else 1) / card["pull_rate"] / (
+        weight_scale = (
+            max(0.0, good_card_weight_scale)
+            if drop_rarity(card) in GOOD_DROP_RARITIES
+            else 1.0
+        )
+        cumulative_probability += weight_scale * (SHINY_WEIGHT if is_shiny(card) else 1) / card["pull_rate"] / (
             1 + (wishlist_counts or {}).get(str(card.get("id")), 0)
         )
         if roll < cumulative_probability:
@@ -180,6 +186,7 @@ def draw_drop(
     cards: Sequence[Mapping[str, Any]], rng: random.Random | None = None,
     wishlist_counts: Mapping[str, int] | None = None,
     guarantee_good_card: bool = False,
+    good_card_weight_scale: float = 1.0,
 ) -> list[Mapping[str, Any]]:
     if not cards:
         raise ValueError("A drop set must contain at least one card")
@@ -188,18 +195,32 @@ def draw_drop(
     filler_cards = [card for card in cards if card.get("pull_rate") is None]
 
     generator = rng or random.SystemRandom()
-    hit = choose_rated_card(rated_cards, generator.random(), wishlist_counts)
+    hit = choose_rated_card(
+        rated_cards,
+        generator.random(),
+        wishlist_counts,
+        good_card_weight_scale=good_card_weight_scale,
+    )
     if hit:
         available = filler_cards or [card for card in cards if card is not hit]
         if available:
-            drop = weighted_cards(available, 2, generator, wishlist_counts)
+            drop = weighted_cards(
+                available, 2, generator, wishlist_counts,
+                good_card_weight_scale,
+            )
         else:
             drop = [hit, hit]
         drop.append(hit)
     elif filler_cards:
-        drop = weighted_cards(filler_cards, 3, generator, wishlist_counts)
+        drop = weighted_cards(
+            filler_cards, 3, generator, wishlist_counts,
+            good_card_weight_scale,
+        )
     else:
-        drop = (weighted_cards(cards, 3, generator, wishlist_counts)
+        drop = (weighted_cards(
+                    cards, 3, generator, wishlist_counts,
+                    good_card_weight_scale,
+                )
                 if wishlist_counts else generator.choices(cards, k=3))
 
     if guarantee_good_card:
@@ -211,8 +232,13 @@ def draw_drop(
 def weighted_cards(
     cards: Sequence[Mapping[str, Any]], count: int, generator: random.Random,
     wishlist_counts: Mapping[str, int] | None,
+    good_card_weight_scale: float = 1.0,
 ) -> list[Mapping[str, Any]]:
-    if not wishlist_counts and not any(is_shiny(card) for card in cards):
+    if (
+        good_card_weight_scale == 1.0
+        and not wishlist_counts
+        and not any(is_shiny(card) for card in cards)
+    ):
         if len(cards) >= count:
             return generator.sample(cards, count)
         return generator.choices(cards, k=count)
@@ -221,11 +247,13 @@ def weighted_cards(
     for _ in range(count):
         if not available:
             available = list(cards)
-        weights = [
-            (SHINY_WEIGHT if is_shiny(card) else 1)
-            / (1 + (wishlist_counts or {}).get(str(card.get("id")), 0))
-            for card in available
-        ]
+        weights = []
+        for card in available:
+            weight = (SHINY_WEIGHT if is_shiny(card) else 1)
+            if drop_rarity(card) in GOOD_DROP_RARITIES:
+                weight *= max(0.0, good_card_weight_scale)
+            weight /= 1 + (wishlist_counts or {}).get(str(card.get("id")), 0)
+            weights.append(weight)
         index = generator.choices(range(len(available)), weights=weights, k=1)[0]
         selected.append(available.pop(index))
     return selected
@@ -235,6 +263,7 @@ def draw_mixed_drop(
     sets: Sequence[Mapping[str, Any]], rng: random.Random | None = None,
     wishlist_counts: Mapping[str, int] | None = None,
     guarantee_good_card: bool = False,
+    good_card_weight_scale: float = 1.0,
 ) -> list[Mapping[str, Any]]:
     if not sets or any(not card_set["cards"] for card_set in sets):
         raise ValueError("A mixed drop needs non-empty sets")
@@ -277,7 +306,10 @@ def draw_mixed_drop(
             mean_weight = sum(
                 candidate_weight(index, card) for index, card in candidates
             ) / len(candidates)
-            rarity_weights.append(RARITY_WEIGHTS[name] * mean_weight)
+            rarity_weight = RARITY_WEIGHTS[name] * mean_weight
+            if name in GOOD_DROP_RARITIES:
+                rarity_weight *= max(0.0, good_card_weight_scale)
+            rarity_weights.append(rarity_weight)
         rarity = generator.choices(
             rarities, weights=rarity_weights, k=1
         )[0]

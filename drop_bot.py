@@ -51,6 +51,8 @@ ACTIVITY_DROP_INTERVAL = 3 * 60
 COMMANDS_PAGE_SIZE = 15
 GUARANTEED_GOOD_CARD_USER_IDS = {729509574486523907}
 MULTI_DROP_CHANNEL_GUILD_ID = 1581692645879840790
+LOW_LUCK_GUILD_ID = 1581692645879840790
+LOW_LUCK_GOOD_CARD_SCALE = 0.25
 GRADING_RANGES = {
     0: (0, 1),
     1: (1, 3),
@@ -1135,7 +1137,11 @@ def create_bot(
             )
             return
         counts = store.wishlist_counts()
-        cards = draw_mixed_drop(sets, wishlist_counts=counts)
+        cards = draw_mixed_drop(
+            sets,
+            wishlist_counts=counts,
+            good_card_weight_scale=LOW_LUCK_GOOD_CARD_SCALE,
+        )
         await publish_drop(
             channel.id,
             channel.send,
@@ -2307,13 +2313,24 @@ def create_bot(
             return
         counts = store.wishlist_counts()
         guarantee_good_card = ctx.author.id in GUARANTEED_GOOD_CARD_USER_IDS
+        good_card_weight_scale = (
+            LOW_LUCK_GOOD_CARD_SCALE
+            if ctx.guild is not None
+            and ctx.guild.id == LOW_LUCK_GUILD_ID
+            else 1.0
+        )
         if set_name:
             try:
                 card_set = select_drop_set(sets, set_name)
             except ValueError:
                 await ctx.send("Unknown set. Use `p!sets` to see available sets.")
                 return
-            draw_kwargs = {"wishlist_counts": counts} if counts else {}
+            draw_kwargs = {
+                "wishlist_counts": counts,
+                "good_card_weight_scale": good_card_weight_scale,
+            } if counts else {
+                "good_card_weight_scale": good_card_weight_scale,
+            }
             if guarantee_good_card:
                 draw_kwargs["guarantee_good_card"] = True
             cards = draw_drop(card_set["cards"], **draw_kwargs)

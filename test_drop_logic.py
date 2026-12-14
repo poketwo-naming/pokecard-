@@ -102,6 +102,23 @@ class DropLogicTests(unittest.TestCase):
 
         self.assertEqual(drop, [card, card, card])
 
+    def test_low_luck_scale_reduces_good_card_rate(self):
+        cards = [
+            {"id": "common", "rarity": "Common", "pull_rate": 10},
+            {"id": "rare", "rarity": "Rare", "pull_rate": 100},
+        ]
+        normal_hits = 0
+        low_luck_hits = 0
+        for index in range(1000):
+            roll = index / 1000
+            normal_hit = choose_rated_card(cards, roll)
+            low_luck_hit = choose_rated_card(
+                cards, roll, good_card_weight_scale=0.25,
+            )
+            normal_hits += bool(normal_hit and normal_hit["id"] == "rare")
+            low_luck_hits += bool(low_luck_hit and low_luck_hit["id"] == "rare")
+        self.assertLess(low_luck_hits, normal_hits)
+
     def test_guaranteed_good_card_replaces_a_fully_common_drop(self):
         cards = [
             {"id": "common-1", "rarity": "Common"},
